@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PrismDoc — Local &amp; Cloud AI Document Layout Parser</title>
+    <meta
+      name="description"
+      content="PrismDoc — 基于 Tauri 2 与 MinerU 4.5 的本地 + 云端 AI 文档版面解析桌面工作台，支持 ≤200 页自动并发分片、双向 BBox 联动、Block 级双语对照翻译、RAG 切片与 MCP Server。"
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <!-- Navbar -->
+    <header class="nav">
+      <div class="container nav-inner">
+        <a class="brand" href="#">
+          <img src="./assets/logo.svg" alt="PrismDoc" />
+          <span>PrismDoc</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#features" data-i18n="navFeatures">核心能力</a>
+          <a href="#integration" data-i18n="navMcp">MCP &amp; RAG</a>
+          <a href="#download" data-i18n="navDownload">下载安装</a>
+          <a href="https://github.com/yixin8875/PrismDoc" target="_blank" rel="noreferrer">GitHub</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button id="lang-toggle" class="lang-btn" type="button">EN</button>
+          <a
+            class="btn btn-primary btn-sm"
+            href="#download"
+            data-i18n="navDownload"
+          >
+            下载安装
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container">
+          <a
+            class="release-pill"
+            href="https://github.com/yixin8875/PrismDoc/releases/latest"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span class="pill-dot"></span>
+            <span class="pill-ver" data-release-version>v0.2.0</span>
+            <span data-i18n="pillText">现已发布 · 支持 uv 零配置引导与双语 BBox 联动</span>
+          </a>
+
+          <h1 data-i18n="heroTitle">将复杂 PDF 还原为精准、可交互的结构化知识</h1>
+
+          <p class="hero-sub" data-i18n="heroSub">
+            PrismDoc 是基于 Tauri 2 与 MinerU 4.5 打造的跨平台桌面文档解析工作台。融合本地 GPU 推理与远程 ≤200 页自动并发分片、双向 BBox 联动、Block 级双语对照翻译、RAG 切片导出与本地 MCP Server。
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary" data-dl="win" href="https://github.com/yixin8875/PrismDoc/releases/latest">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M2 3.5L10.8 2.3V11.2H2V3.5ZM12 2.1L22 0.8V11.2H12V2.1ZM2 12.4H10.8V21.3L2 20.1V12.4ZM12 12.4H22V22.8L12 21.5V12.4Z" />
+              </svg>
+              <span data-i18n="dlWin">下载 Windows 安装包</span>
+            </a>
+            <a class="btn btn-secondary" data-dl="mac" href="https://github.com/yixin8875/PrismDoc/releases/latest">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.68-.83 1.14-1.98 1.01-3.13-.98.04-2.17.65-2.87 1.48-.63.72-1.18 1.9-1.03 3.03 1.1.08 2.21-.56 2.89-1.38Z" />
+              </svg>
+              <span data-i18n="dlMac">下载 macOS (Apple Silicon)</span>
+            </a>
+            <a
+              class="btn btn-ghost"
+              href="https://github.com/yixin8875/PrismDoc"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <span data-i18n="viewGh">GitHub 仓库</span>
+            </a>
+          </div>
+
+          <div class="hero-meta">
+            <span data-i18n="heroMeta1">支持 Windows x64 &amp; macOS ARM64</span>
+            <span>·</span>
+            <span data-i18n="heroMeta2">首次启动 uv 自动引导，无需手动配 Python</span>
+            <span>·</span>
+            <span data-i18n="heroMeta3">Ed25519 签名在线自动更新</span>
+          </div>
+
+          <!-- Interactive 3-Pane Preview -->
+          <div class="demo-shell" aria-label="Interactive PrismDoc Workbench Demo">
+            <div class="demo-topbar">
+              <div class="demo-dots"><span></span><span></span><span></span></div>
+              <div class="demo-title">
+                <span>PrismDoc</span>
+                <span>/</span>
+                <span>attention_is_all_you_need.pdf</span>
+              </div>
+              <span class="demo-badge">MinerU 4.5 · GPU Ready</span>
+            </div>
+
+            <div class="demo-grid">
+              <!-- Sidebar -->
+              <aside class="demo-sidebar">
+                <div class="demo-side-label">Queue (3)</div>
+                <div class="demo-task active">
+                  <div class="demo-task-name">attention_is_all_you_need.pdf</div>
+                  <div class="demo-task-meta">15p · Standard · 100%</div>
+                </div>
+                <div class="demo-task">
+                  <div class="demo-task-name">annual_report_2026.pdf</div>
+                  <div class="demo-task-meta">412p · Cloud API (3 chunks)</div>
+                </div>
+                <div class="demo-task">
+                  <div class="demo-task-name">scanned_notes_ch4.pdf</div>
+                  <div class="demo-task-meta">28p · Local RTX · Done</div>
+                </div>
+              </aside>
+
+              <!-- Center PDF BBox Canvas -->
+              <div class="demo-canvas-pane">
+                <div class="demo-hint" data-i18n="demoHint">
+                  点击或悬浮下方 PDF 红框，体验与右侧区块的双向联动
+                </div>
+
+                <div class="pdf-sheet">
+                  <div class="bbox is-active" data-block="b1" data-type="title">
+                    <span class="bbox-tag">TITLE</span>
+                    <div class="pdf-h1">Attention Is All You Need</div>
+                  </div>
+
+                  <div class="bbox" data-block="b2" data-type="text">
+                    <span class="bbox-tag">TEXT</span>
+                    <div class="pdf-p">
+                      We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely.
+                    </div>
+                  </div>
+
+                  <div class="bbox" data-block="b3" data-type="formula">
+                    <span class="bbox-tag">FORMULA</span>
+                    <div class="pdf-eq">
+                      Attention(Q, K, V) = softmax(QK<sup>T</sup> / &radic;d<sub>k</sub>) V
+                    </div>
+                  </div>
+
+                  <div class="bbox" data-block="b4" data-type="table">
+                    <span class="bbox-tag">TABLE</span>
+                    <table class="pdf-mini-table">
+                      <thead>
+                        <tr>
+                          <th>Model</th>
+                          <th>EN-DE</th>
+                          <th>EN-FR</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>ConvS2S</td>
+                          <td>25.16</td>
+                          <td>40.46</td>
+                        </tr>
+                        <tr>
+                          <td><strong>Transformer (big)</strong></td>
+                          <td><strong>28.40</strong></td>
+                          <td><strong>41.80</strong></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Preview Pane -->
+              <div class="demo-preview-pane">
+                <div class="demo-preview-bar">
+                  <div class="demo-tabs">
+                    <button class="demo-tab active" type="button" data-tab="rendered" data-i18n="tabRendered">
+                      渲染预览
+                    </button>
+                    <button class="demo-tab" type="button" data-tab="markdown" data-i18n="tabMd">
+                      源码 MD
+                    </button>
+                    <button class="demo-tab" type="button" data-tab="rag" data-i18n="tabRag">
+                      RAG JSONL
+                    </button>
+                  </div>
+
+                  <button id="bilingual-toggle" class="bilingual-toggle active" type="button">
+                    <span data-i18n="bilingualBtn">双语对照</span>
+                  </button>
+                </div>
+
+                <div id="demo-preview-body" class="demo-preview-body"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features Bento -->
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow" data-i18n="featEyebrow">Capabilities</span>
+            <h2 data-i18n="featTitle">为重度文档解析与知识库工作流而生</h2>
+            <p data-i18n="featSub">
+              告别命令行黑框与杂乱脚本，从百页学术论文到企业扫描件，一站式完成解析、核对、双语阅读与知识库入库。
+            </p>
+          </div>
+
+          <div class="bento">
+            <article class="card">
+              <div class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <rect x="4" y="4" width="16" height="16" rx="3" />
+                  <path d="M9 9h6v6H9z" />
+                </svg>
+              </div>
+              <h3 data-i18n="c1Title">本地 GPU + 云端双引擎与自动拆片</h3>
+              <p data-i18n="c1Desc">
+                本地直连 MinerU 4.5 DirectML / Vulkan / CUDA / MPS 推理；远程对接 MinerU API v4，自动突破单次 200 页限制，支持 1–4x 并发分片与断点续传。
+              </p>
+              <div class="card-tags">
+                <span class="tag">MinerU 4.5</span>
+                <span class="tag">≤200p Auto-Chunk</span>
+                <span class="tag">Smart Routing</span>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6" />
+                </svg>
+              </div>
+              <h3 data-i18n="c2Title">双向 BBox 联动 &amp; Block 级双语对照</h3>
+              <p data-i18n="c2Desc">
+                原图归一化语义色框与右栏虚拟滚动区块双向精准定位；开启双语对照后按页或全文批量翻译，译文与原图红框保持 100% 同步。
+              </p>
+              <div class="card-tags">
+                <span class="tag">BBox Sync</span>
+                <span class="tag">KaTeX</span>
+                <span class="tag">Inline Edit</span>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
+                </svg>
+              </div>
+              <h3 data-i18n="c3Title">首次启动 uv 零配置引导</h3>
+              <p data-i18n="c3Desc">
+                干净电脑打开安装包即可自动拉取独立 uv 与隔离 Python 3.12 环境，支持清华镜像源加速，约 30 秒进入工作状态。
+              </p>
+              <div class="card-tags">
+                <span class="tag">uv Bootstrap</span>
+                <span class="tag">Python 3.12</span>
+                <span class="tag">Zero Pollution</span>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <ellipse cx="12" cy="5" rx="9" ry="3" />
+                  <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                  <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
+                </svg>
+              </div>
+              <h3 data-i18n="c4Title">RAG 切片、自包含 MD 与目录监听</h3>
+              <p data-i18n="c4Desc">
+                一键导出标题层级 RAG .jsonl、Base64 内联单文件 Markdown 或批量 ZIP；开启 Watch Folder 后新拖入文件自动入队解析。
+              </p>
+              <div class="card-tags">
+                <span class="tag">RAG .jsonl</span>
+                <span class="tag">Base64 MD</span>
+                <span class="tag">Watch Folder</span>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" y1="19" x2="20" y2="19" />
+                </svg>
+              </div>
+              <h3 data-i18n="c5Title">AI 洞察与本地 stdio MCP Server</h3>
+              <p data-i18n="c5Desc">
+                兼容 OpenAI / DeepSeek / Ollama 进行精读摘要与 JSON 抽取；内置本地 MCP Server，让 Claude Desktop 与 Cursor 直接检索你的文档库。
+              </p>
+              <div class="card-tags">
+                <span class="tag">MCP stdio</span>
+                <span class="tag">OpenAI / Ollama</span>
+                <span class="tag">JSON Extract</span>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <path d="M9 12l2 2 4-4" />
+                </svg>
+              </div>
+              <h3 data-i18n="c6Title">Tauri v2 签名自动更新</h3>
+              <p data-i18n="c6Desc">
+                原生轻量化桌面壳（仅 ~4.2 MB），内置 Ed25519 公钥校验与 GitHub Releases latest.json 检测，新版本一键静默升级。
+              </p>
+              <div class="card-tags">
+                <span class="tag">Tauri 2</span>
+                <span class="tag">Ed25519 Signed</span>
+                <span class="tag">OTA Update</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- MCP & RAG Integration -->
+      <section id="integration" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow" data-i18n="devEyebrow">Integration &amp; Workflow</span>
+            <h2 data-i18n="devTitle">开箱接入 Claude / Cursor 与你的知识库</h2>
+            <p data-i18n="devSub">
+              在 PrismDoc 设置抽屉中一键复制 MCP 配置 JSON，或直接导出带页码与坐标的 RAG 切片接入 Dify / RAGFlow。
+            </p>
+          </div>
+
+          <div class="split-2">
+            <div class="code-card">
+              <div class="code-card-head">
+                <span data-i18n="mcpCardTitle">Claude Desktop / Cursor MCP 配置（应用内一键复制）</span>
+                <button class="copy-btn" type="button" data-copy-target="code-mcp" data-i18n="copy">
+                  复制
+                </button>
+              </div>
+              <pre id="code-mcp">{
+  "mcpServers": {
+    "prismdoc": {
+      "command": "~/.prismdoc/.venv/Scripts/python.exe",
+      "args": ["python-sidecar/mcp_server.py"]
+    }
+  }
+}</pre>
+            </div>
+
+            <div class="code-card">
+              <div class="code-card-head">
+                <span data-i18n="ragCardTitle">RAG 语义切片输出示例（.jsonl）</span>
+                <button class="copy-btn" type="button" data-copy-target="code-rag" data-i18n="copy">
+                  复制
+                </button>
+              </div>
+              <pre id="code-rag">{"doc": "paper.pdf", "page": 1, "section_path": ["1. Introduction"], "block_id": "b_003", "bbox": [0.10, 0.24, 0.90, 0.42], "text": "Transformer dispenses with recurrence..."}
+{"doc": "paper.pdf", "page": 2, "section_path": ["2. Method", "2.1 Attention"], "block_id": "b_014", "bbox": [0.16, 0.31, 0.84, 0.45], "text": "$$\\mathrm{Attention}(Q,K,V)=\\dots$$"}</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Download CTA -->
+      <section id="download" class="section">
+        <div class="container">
+          <div class="download-box">
+            <h2 data-i18n="dlTitle">立即体验 PrismDoc</h2>
+            <p data-i18n="dlSub">
+              完全开源，本地数据默认保存在你的硬盘中。下载对应平台安装包，30 秒完成首次运行环境初始化。
+            </p>
+            <div class="hero-cta">
+              <a class="btn btn-primary" data-dl="win" href="https://github.com/yixin8875/PrismDoc/releases/latest">
+                <span data-i18n="dlWin">下载 Windows 安装包</span>
+                <span class="pill-ver" style="color: #0a0c10; opacity: 0.72;" data-release-version>v0.2.0</span>
+              </a>
+              <a class="btn btn-secondary" data-dl="mac" href="https://github.com/yixin8875/PrismDoc/releases/latest">
+                <span data-i18n="dlMac">下载 macOS (Apple Silicon)</span>
+              </a>
+              <a
+                class="btn btn-ghost"
+                href="https://github.com/yixin8875/PrismDoc/releases"
+                target="_blank"
+                rel="noreferrer"
+                data-i18n="allReleases"
+              >
+                查看全部版本与更新日志
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <span data-i18n="footerNote">PrismDoc · 本地 + 云端 AI 文档版面解析工作台</span>
+        <div class="footer-links">
+          <a href="https://github.com/yixin8875/PrismDoc" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/yixin8875/PrismDoc/releases" target="_blank" rel="noreferrer">Releases</a>
+          <a href="https://github.com/yixin8875/PrismDoc/issues" target="_blank" rel="noreferrer">Issues</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
