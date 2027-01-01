@@ -1,5 +1,8 @@
 import type {
+  AiAction,
+  AiProcessResponse,
   GlobalSearchHit,
+  McpConfigResponse,
   ModelsStatusResponse,
   ParseConfig,
   ParsedDocument,
@@ -188,6 +191,23 @@ export class SidecarApiClient {
 
   async getWatchStatus(): Promise<WatchStatusResponse> {
     return this.request<WatchStatusResponse>('/api/watch/status');
+  }
+
+  async runTaskAi(
+    taskId: string,
+    payload: { action: AiAction; prompt?: string; targetLang?: string },
+  ): Promise<AiProcessResponse> {
+    return this.request<AiProcessResponse>(
+      `/api/tasks/${encodeURIComponent(taskId)}/ai`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  async getMcpConfig(): Promise<McpConfigResponse> {
+    return this.request<McpConfigResponse>('/api/mcp/config');
   }
 
   resolveAssetUrl(relativeOrAbsolute: string): string {

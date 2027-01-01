@@ -1,4 +1,5 @@
 import {
+  ArrowUpCircle,
   FileText,
   Moon,
   PanelLeft,
@@ -24,6 +25,10 @@ export function TopBar() {
     setSettingsOpen,
     activeTaskId,
     tasks,
+    updateAvailableVersion,
+    updateInstalling,
+    updateProgress,
+    installAppUpdate,
   } = useAppStore();
 
   const activeTask = tasks.find((t) => t.id === activeTaskId);
@@ -79,8 +84,24 @@ export function TopBar() {
         <span className="shrink-0 whitespace-nowrap">{statusMeta}</span>
       </div>
 
-      {/* Right: theme toggle + settings */}
+      {/* Right: optional update pill + theme toggle + settings */}
       <div className="flex items-center gap-2 shrink-0">
+        {updateAvailableVersion && (
+          <button
+            onClick={() => void installAppUpdate()}
+            disabled={updateInstalling}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500 hover:text-white border border-emerald-500/30 transition"
+            title={`点击下载并安装 PrismDoc v${updateAvailableVersion}`}
+          >
+            <ArrowUpCircle className="w-3.5 h-3.5" />
+            <span>
+              {updateInstalling
+                ? `更新中 ${updateProgress}%`
+                : `升级 v${updateAvailableVersion}`}
+            </span>
+          </button>
+        )}
+
         <button
           onClick={toggleTheme}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent hover:border-gray-200 dark:hover:border-surface-border transition"

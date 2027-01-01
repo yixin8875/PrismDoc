@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, CloudDownload, Loader2, RefreshCw, X } from 'lucide-react';
+import {
+  ArrowUpCircle,
+  CheckCircle2,
+  CloudDownload,
+  Copy,
+  Loader2,
+  RefreshCw,
+  Terminal,
+  X,
+} from 'lucide-react';
 import { isTauriRuntime, pickDirectory } from '@/services/tauri';
+import { APP_VERSION } from '@/services/updater';
 import { useAppStore } from '@/store/useAppStore';
 import type {
   InferenceBackend,
+  McpConfigResponse,
   ModelsStatusResponse,
   ParseConfig,
   ParseTier,
@@ -63,6 +74,9 @@ const DEFAULT_CONFIG: ParseConfig = {
   smartRoutingPageThreshold: 30,
   watchEnabled: false,
   watchDir: '',
+  aiBaseUrl: 'https://api.openai.com/v1',
+  aiApiKey: '',
+  aiModel: 'gpt-4o-mini',
   enableFormula: true,
   enableTable: true,
   extractImages: true,
@@ -79,22 +93,32 @@ export function SettingsDrawer() {
   const apiClient = useAppStore((s) => s.apiClient);
   const saveConfig = useAppStore((s) => s.saveConfig);
   const showToast = useAppStore((s) => s.showToast);
+  const updateChecking = useAppStore((s) => s.updateChecking);
+  const updateAvailableVersion = useAppStore((s) => s.updateAvailableVersion);
+  const updateNotes = useAppStore((s) => s.updateNotes);
+  const updateInstalling = useAppStore((s) => s.updateInstalling);
+  const updateProgress = useAppStore((s) => s.updateProgress);
+  const checkForUpdates = useAppStore((s) => s.checkForUpdates);
+  const installAppUpdate = useAppStore((s) => s.installAppUpdate);
 
   const [draft, setDraft] = useState<ParseConfig>(config ?? DEFAULT_CONFIG);
   const [saving, setSaving] = useState(false);
   const [modelsStatus, setModelsStatus] = useState<ModelsStatusResponse | null>(null);
   const [watchStatus, setWatchStatus] = useState<WatchStatusResponse | null>(null);
+  const [mcpConfig, setMcpConfig] = useState<McpConfigResponse | null>(null);
   const [modelSource, setModelSource] = useState<'modelscope' | 'huggingface'>('modelscope');
 
   const fetchModelsStatus = useCallback(async () => {
     if (!apiClient) return;
     try {
-      const [status, watch] = await Promise.all([
+      const [status, watch, mcp] = await Promise.all([
         apiClient.getModelsStatus(),
         apiClient.getWatchStatus(),
+        apiClient.getMcpConfig(),
       ]);
       setModelsStatus(status);
       setWatchStatus(watch);
+      setMcpConfig(mcp);
     } catch {
       // Ignore if sidecar offline
     }
@@ -705,6 +729,144 @@ export function SettingsDrawer() {
               ) : (
                 <div className="text-[11px] text-gray-400">
                   正在读取本地模型状态...
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 7. OpenAI-Compatible AI Insights Settings */}
+          <div className="space-y-2.5">
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+              AI 洞察扩展 (OpenAI / DeepSeek / Ollama 兼容)
+            </label>
+            <div className="p-3 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-2">
+              <input
+                type="text"
+                value={draft.aiBaseUrl ?? ''}
+                onChange={(e) =>
+                  setDraft((p) => ({ ...p, aiBaseUrl: e.target.value }))
+                }
+                placeholder="Base URL: https://api.openai.com/v1 或 http://127.0.0.1:11434/v1"
+                className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={draft.aiModel ?? ''}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, aiModel: e.target.value }))
+                  }
+                  placeholder="Model (如 gpt-4o-mini)"
+                  className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                />
+                <input
+                  type="password"
+                  value={draft.aiApiKey ?? ''}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, aiApiKey: e.target.value }))
+                  }
+                  placeholder="API Key (Ollama 留空)"
+                  className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 8. Local MCP Server Integration */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+              本地 MCP Server (供 Claude / Cursor / Agent 调用)
+            </label>
+            <div className="p-3 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-300">
+                  <Terminal className="w-3.5 h-3.5 text-brand-500 shrink-0" />
+                  <span>暴露文档检索、读取与 RAG 切片工具</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={!mcpConfig}
+                  onClick={() => {
+                    if (!mcpConfig) return;
+                    void navigator.clipboard.writeText(
+                      JSON.stringify(mcpConfig.mcpJson, null, 2),
+                    );
+                    showToast('已复制 MCP 配置 JSON，可直接粘贴至客户端');
+                  }}
+                  className="px-2 py-1 rounded-md bg-brand-500/15 text-brand-600 dark:text-brand-400 hover:bg-brand-500 hover:text-white text-[11px] font-medium flex items-center gap-1 shrink-0 transition"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>复制配置</span>
+                </button>
+              </div>
+              {mcpConfig && (
+                <p className="text-[10px] font-mono text-gray-400 truncate" title={mcpConfig.serverScript}>
+                  {mcpConfig.serverScript}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* 9. App Auto-Updater */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+              应用版本与自动更新
+            </label>
+            <div className="p-3 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <div>
+                  <span className="font-semibold text-gray-900 dark:text-white">
+                    PrismDoc
+                  </span>{' '}
+                  <span className="font-mono text-[11px] text-gray-500">
+                    v{APP_VERSION}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={updateChecking || updateInstalling}
+                  onClick={() => void checkForUpdates(false)}
+                  className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-surface-border hover:bg-gray-100 dark:hover:bg-white/5 text-[11px] font-medium flex items-center gap-1 disabled:opacity-50 transition"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${updateChecking ? 'animate-spin' : ''}`}
+                  />
+                  <span>{updateChecking ? '检查中...' : '检查更新'}</span>
+                </button>
+              </div>
+
+              {updateAvailableVersion && (
+                <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                    <span>发现新版本 v{updateAvailableVersion}</span>
+                    {updateInstalling && (
+                      <span className="font-mono">{updateProgress}%</span>
+                    )}
+                  </div>
+                  {updateNotes && (
+                    <p className="text-[11px] text-gray-600 dark:text-gray-300 whitespace-pre-wrap line-clamp-3">
+                      {updateNotes}
+                    </p>
+                  )}
+                  {updateInstalling && (
+                    <div className="h-1.5 w-full rounded-full bg-emerald-500/20 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500 transition-all duration-200"
+                        style={{ width: `${Math.max(4, updateProgress)}%` }}
+                      />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={updateInstalling}
+                    onClick={() => void installAppUpdate()}
+                    className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition"
+                  >
+                    <ArrowUpCircle className="w-3.5 h-3.5" />
+                    <span>
+                      {updateInstalling ? '正在下载并安装...' : '立即下载并重启更新'}
+                    </span>
+                  </button>
                 </div>
               )}
             </div>

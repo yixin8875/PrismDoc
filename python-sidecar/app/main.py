@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 from typing import Literal, Optional
 from urllib.parse import quote
 import zipfile
@@ -14,6 +15,7 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
+from .ai_service import run_ai_analysis
 from .config import load_config, save_config
 from .exporters import (
     build_batch_export_zip,
@@ -24,9 +26,12 @@ from .model_manager import model_manager
 from .pdf_renderer import render_page_to_png
 from .queue_manager import TaskQueueManager
 from .schemas import (
+    AiProcessRequest,
+    AiProcessResponse,
     BatchExportRequest,
     CreateTaskRequest,
     GlobalSearchHit,
+    McpConfigResponse,
     ModelDownloadRequest,
     ModelsStatusResponse,
     ParseConfig,
@@ -412,3 +417,45 @@ def global_search(
 @app.get("/api/watch/status", response_model=WatchStatusResponse)
 def get_watch_status() -> WatchStatusResponse:
     return watch_service.get_status()
+
+
+@app.post("/api/tasks/{task_id}/ai", response_model=AiProcessResponse)
+def run_task_ai(task_id: str, payload: AiProcessRequest) -> AiProcessResponse:
+    task = queue_manager.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    doc = queue_manager.get_result(task_id)
+    if not doc:
+        raise HTTPException(status_code=409, detail="任务尚未解析完成")
+    cfg = load_config()
+    try:
+        return run_ai_analysis(
+            task=task,
+            doc=doc,
+            config=cfg,
+            action=payload.action,
+            prompt=payload.prompt,
+            target_lang=payload.target_lang,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"AI 服务调用异常：{exc}") from exc
+
+
+@app.get("/api/mcp/config", response_model=McpConfigResponse)
+def get_mcp_config() -> McpConfigResponse:
+    python_path = str(Path(sys.executable).resolve())
+    server_script = str((Path(__file__).resolve().parents[1] / "mcp_server.py").resolve())
+    return McpConfigResponse(
+        pythonPath=python_path,
+        serverScript=server_script,
+        mcpJson={
+            "mcpServers": {
+                "prismdoc": {
+                    "command": python_path,
+                    "args": [server_script],
+                }
+            }
+        },
+    )

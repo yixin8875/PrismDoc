@@ -20,6 +20,10 @@ class ParseConfig(BaseModel):
     # Stage 2: Watch folder auto-ingestion
     watch_enabled: bool = Field(default=False, alias="watchEnabled")
     watch_dir: str = Field(default="", alias="watchDir")
+    # Stage 3: OpenAI-compatible AI assistant settings
+    ai_base_url: str = Field(default="https://api.openai.com/v1", alias="aiBaseUrl")
+    ai_api_key: Optional[str] = Field(default=None, alias="aiApiKey")
+    ai_model: str = Field(default="gpt-4o-mini", alias="aiModel")
     enable_formula: bool = Field(default=True, alias="enableFormula")
     enable_table: bool = Field(default=True, alias="enableTable")
     extract_images: bool = Field(default=True, alias="extractImages")
@@ -156,5 +160,33 @@ class WatchStatusResponse(BaseModel):
     watch_dir: str = Field(alias="watchDir")
     tracked_files_count: int = Field(alias="trackedFilesCount")
     last_ingested_file: Optional[str] = Field(default=None, alias="lastIngestedFile")
+
+    model_config = {"populate_by_name": True}
+
+
+AiAction = Literal["summarize", "translate", "extract_json", "custom"]
+
+
+class AiProcessRequest(BaseModel):
+    action: AiAction = "summarize"
+    prompt: Optional[str] = None
+    target_lang: Optional[str] = Field(default="zh", alias="targetLang")
+
+    model_config = {"populate_by_name": True}
+
+
+class AiProcessResponse(BaseModel):
+    action: AiAction
+    model: str
+    content: str
+    truncated: bool = False
+
+    model_config = {"populate_by_name": True}
+
+
+class McpConfigResponse(BaseModel):
+    python_path: str = Field(alias="pythonPath")
+    server_script: str = Field(alias="serverScript")
+    mcp_json: dict[str, Any] = Field(alias="mcpJson")
 
     model_config = {"populate_by_name": True}

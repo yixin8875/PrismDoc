@@ -9,15 +9,22 @@ import { useAppStore } from '@/store/useAppStore';
 export function App() {
   const initSidecar = useAppStore((s) => s.initSidecar);
   const checkSidecarHealth = useAppStore((s) => s.checkSidecarHealth);
+  const checkForUpdates = useAppStore((s) => s.checkForUpdates);
   const toastMessage = useAppStore((s) => s.toastMessage);
 
   useEffect(() => {
     void initSidecar();
-    const timer = window.setInterval(() => {
+    const healthTimer = window.setInterval(() => {
       void checkSidecarHealth();
     }, 10000);
-    return () => window.clearInterval(timer);
-  }, [initSidecar, checkSidecarHealth]);
+    const updateTimer = window.setTimeout(() => {
+      void checkForUpdates(true);
+    }, 5000);
+    return () => {
+      window.clearInterval(healthTimer);
+      window.clearTimeout(updateTimer);
+    };
+  }, [initSidecar, checkSidecarHealth, checkForUpdates]);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-gray-50 text-gray-900 dark:bg-surface-dark dark:text-gray-100 overflow-hidden">

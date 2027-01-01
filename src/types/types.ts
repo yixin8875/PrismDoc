@@ -28,6 +28,9 @@ export interface ParseConfig {
   smartRoutingPageThreshold?: number;
   watchEnabled?: boolean;
   watchDir?: string;
+  aiBaseUrl?: string;
+  aiApiKey?: string;
+  aiModel?: string;
   enableFormula: boolean;
   enableTable: boolean;
   extractImages: boolean;
@@ -120,4 +123,19 @@ export interface WatchStatusResponse {
   watchDir: string;
   trackedFilesCount: number;
   lastIngestedFile?: string;
+}
+
+export type AiAction = 'summarize' | 'translate' | 'extract_json' | 'custom';
+
+export interface AiProcessResponse {
+  action: AiAction;
+  model: string;
+  content: string;
+  truncated: boolean;
+}
+
+export interface McpConfigResponse {
+  pythonPath: string;
+  serverScript: string;
+  mcpJson: Record<string, unknown>;
 }

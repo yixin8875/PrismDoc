@@ -1,22 +1,51 @@
-# MinerU Studio — AI Agent 开发交付包 (v2)
+# PrismDoc
 
-本交付包用于指导 AI 编程 Agent（Cursor / Trae / Claude Code / Windsurf 等）基于 **Tauri 2 + React + TypeScript + Tailwind CSS + Python (FastAPI + MinerU)** 落地 **MinerU Studio** 桌面端应用。
+**Local & Cloud AI Document Layout Parser Desktop App** built with **Tauri 2 + React + TypeScript + Tailwind CSS + Python FastAPI + MinerU 4.5**.
 
-## 包内文件说明
+## Key Features
 
-| 文件 | 用途 |
-| :--- | :--- |
-| `prototype/mineru_studio_ui.html` | **高保真交互式 UI 原型**（可直接用浏览器打开预览，供 Agent 1:1 还原视觉、颜色与交互逻辑） |
-| `AGENT_RULES.md` | 可直接复制为 `.cursorrules` / `CLAUDE.md` / 项目级 Agent 规则，约束代码风格与架构红线 |
-| `01_PRD_AND_UI_SPEC.md` | 完整 UI/UX 规范、设计 Token、三栏布局、双向视觉联动与配置抽屉交互说明 |
-| `02_ARCHITECTURE_TAURI2_PYTHON.md` | Tauri 2 + React + Python Sidecar 进程架构、生命周期管理与目录结构 |
-| `03_API_AND_IPC_CONTRACT.md` | Tauri IPC 命令与 Python FastAPI REST/SSE 接口契约 |
-| `04_IMPLEMENTATION_ROADMAP.md` | 分阶段开发里程碑（Phase 1–5）与验收标准 |
-| `templates/types.ts` | 前端 TypeScript 核心数据结构定义（可直接放入 `src/types/`） |
-| `templates/schemas.py` | 后端 Pydantic v2 数据模型定义（可直接放入 `python-sidecar/app/schemas.py`） |
+- **Dual-Engine Parsing (Local GPU + Remote Cloud API)**
+  - **Local MinerU 4.5**: Out-of-the-box DirectML / Vulkan GPU acceleration (or CPU fallback) with in-app Model Manager (`ModelScope` / `HuggingFace`).
+  - **Remote MinerU Cloud API v4 (`mineru.net`) & Self-Hosted API**: Automatic lossless **≤200-page PDF chunking**, 1–4x concurrent upload/polling, **checkpoint resume** (`chunks_state.json`) to avoid wasting quota on retries, and seamless global page/image merging.
+  - **Smart Engine Routing**: Short documents run locally for free; long documents above your page threshold automatically route to the remote MinerU API.
+- **Interactive Three-Pane Inspection Workbench**
+  - Normalized `[0.0, 1.0]` bounding-box overlay with 5 semantic categories (Title, Text, Formula, Table, Figure) and **bidirectional hover/click sync** (auto cross-page navigation).
+  - Virtualized preview for 400+ page documents, inline block editing (`Ctrl+Enter` saves back to SQLite & disk), `Ctrl+F` in-document search, and cross-document full-text search.
+  - KaTeX LaTeX formula rendering + raw HTML table rendering.
+- **Knowledge Base / RAG & Workflow Automation**
+  - Export to Markdown (`.md`), **Self-Contained Base64 Markdown** (Obsidian/Notion ready), **Heading-Aware RAG Chunks (`.jsonl`)** with page & BBox metadata, structured JSON, ZIP with images, and **Batch Multi-Select Export**.
+  - **Watch Folder** auto-ingestion for newly dropped PDFs/images.
+- **AI Insights & Local MCP Server**
+  - Built-in **AI Insights** tab compatible with any OpenAI-format endpoint (OpenAI, DeepSeek, Ollama, vLLM) for structured summary, translation, JSON extraction, and Q&A.
+  - Built-in stdio **MCP Server** (`python-sidecar/mcp_server.py`) exposing `prismdoc_list_documents`, `prismdoc_search`, `prismdoc_read_document`, and `prismdoc_get_rag_chunks` to Claude Desktop / Cursor / AI Agents.
+- **Auto-Updates & Signed Releases**
+  - Integrated Tauri v2 Updater (`tauri-plugin-updater`) checking GitHub Releases `latest.json`, with GitHub Actions CI (`.github/workflows/release.yml`).
 
-## 推荐给 Agent 的启动 Prompt
+## Quick Start (Development)
 
-将本目录解压到项目根目录下的 `docs/handoff/`，然后对 Agent 发送：
+```powershell
+# 1. Install frontend dependencies
+npm install
 
-> 请先阅读 `docs/handoff/AGENT_RULES.md`、`docs/handoff/01_PRD_AND_UI_SPEC.md`、`docs/handoff/02_ARCHITECTURE_TAURI2_PYTHON.md`，并参考 `docs/handoff/prototype/mineru_studio_ui.html` 的视觉布局与交互细节，严格按照 `docs/handoff/04_IMPLEMENTATION_ROADMAP.md` 从 Phase 1 开始逐步搭建 MinerU Studio。每个 Phase 完成后运行构建/类型检查并汇报验收结果，不要跳过步骤。
+# 2. Setup Python 3.12 virtual environment & install MinerU 4.x
+uv venv .venv --python 3.12
+uv pip install --python .venv\Scripts\python.exe -r python-sidecar\requirements.txt
+
+# 3. Download local MinerU 4.5 models (or use the in-app Model Manager)
+.venv\Scripts\mineru-kit.exe models download --tier standard --source modelscope
+
+# 4. Launch desktop app
+npm run tauri dev
+```
+
+## Building & Publishing Auto-Update Releases
+
+1. Set repository secrets on GitHub (`Settings -> Secrets and variables -> Actions`):
+   - `TAURI_SIGNING_PRIVATE_KEY`: contents of your local Tauri Ed25519 private key (`~/.tauri/prismdoc.key`)
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: key password (leave empty if generated without password)
+2. Bump `"version"` in `src-tauri/tauri.conf.json`, `package.json`, `src-tauri/Cargo.toml`, and `src/services/updater.ts`, then tag and push:
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+   GitHub Actions builds signed Windows/macOS installers and publishes `latest.json` automatically.

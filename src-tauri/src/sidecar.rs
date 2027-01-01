@@ -296,25 +296,41 @@ fn locate_sidecar_script() -> Option<(PathBuf, PathBuf)> {
 }
 
 fn locate_python_binary(project_root: &Path) -> PathBuf {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
     #[cfg(windows)]
-    let candidates = [
-        project_root.join(".venv").join("Scripts").join("python.exe"),
-        project_root
-            .join("python-sidecar")
-            .join(".venv")
-            .join("Scripts")
-            .join("python.exe"),
-    ];
+    {
+        candidates.push(project_root.join(".venv").join("Scripts").join("python.exe"));
+        candidates.push(
+            project_root
+                .join("python-sidecar")
+                .join(".venv")
+                .join("Scripts")
+                .join("python.exe"),
+        );
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            let home = PathBuf::from(profile);
+            candidates.push(home.join(".prismdoc").join(".venv").join("Scripts").join("python.exe"));
+            candidates.push(home.join(".mineru-studio").join(".venv").join("Scripts").join("python.exe"));
+        }
+    }
 
     #[cfg(not(windows))]
-    let candidates = [
-        project_root.join(".venv").join("bin").join("python"),
-        project_root
-            .join("python-sidecar")
-            .join(".venv")
-            .join("bin")
-            .join("python"),
-    ];
+    {
+        candidates.push(project_root.join(".venv").join("bin").join("python"));
+        candidates.push(
+            project_root
+                .join("python-sidecar")
+                .join(".venv")
+                .join("bin")
+                .join("python"),
+        );
+        if let Ok(home_str) = std::env::var("HOME") {
+            let home = PathBuf::from(home_str);
+            candidates.push(home.join(".prismdoc").join(".venv").join("bin").join("python"));
+            candidates.push(home.join(".mineru-studio").join(".venv").join("bin").join("python"));
+        }
+    }
 
     for path in candidates {
         if path.is_file() {

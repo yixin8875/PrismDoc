@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { SidecarApiClient } from '@/services/api';
 import { getSidecarInfo, restartSidecar } from '@/services/tauri';
+import {
+  checkAppUpdate,
+  downloadAndInstallUpdate,
+} from '@/services/updater';
 import type {
   BlockType,
   GlobalSearchHit,
@@ -14,7 +18,7 @@ import type {
 } from '@/types/types';
 
 export type TaskFilter = 'all' | 'processing' | 'completed' | 'failed';
-export type PreviewTab = 'rendered' | 'markdown' | 'json';
+export type PreviewTab = 'rendered' | 'markdown' | 'json' | 'ai';
 export type BBoxFilter = 'all' | BlockType;
 export type ThemeMode = 'dark' | 'light';
 
@@ -40,6 +44,13 @@ interface AppState {
   rightPaneWidthPercent: number;
   isSettingsOpen: boolean;
   toastMessage: string | null;
+
+  // Auto-updater
+  updateChecking: boolean;
+  updateAvailableVersion: string | null;
+  updateNotes: string | null;
+  updateInstalling: boolean;
+  updateProgress: number;
 
   // Sidecar
   sidecarInfo: SidecarInfo;
@@ -113,6 +124,8 @@ interface AppState {
   selectBlockFromCanvas: (block: ParsedBlock) => void;
   selectBlockFromPreview: (block: ParsedBlock) => void;
   setPreviewTab: (tab: PreviewTab) => void;
+  checkForUpdates: (silent?: boolean) => Promise<void>;
+  installAppUpdate: () => Promise<void>;
 }
 
 export const useAppStore = create<AppState>((set, get) => {
@@ -209,6 +222,12 @@ export const useAppStore = create<AppState>((set, get) => {
     rightPaneWidthPercent: 42,
     isSettingsOpen: false,
     toastMessage: null,
+
+    updateChecking: false,
+    updateAvailableVersion: null,
+    updateNotes: null,
+    updateInstalling: false,
+    updateProgress: 0,
 
     sidecarInfo: {
       baseUrl: '',
@@ -580,5 +599,50 @@ export const useAppStore = create<AppState>((set, get) => {
             : state.bboxFilter,
       })),
     setPreviewTab: (tab) => set({ previewTab: tab }),
+
+    checkForUpdates: async (silent = false) => {
+      if (get().updateChecking) return;
+      set({ updateChecking: true });
+      try {
+        const res = await checkAppUpdate();
+        if (res.available && res.version) {
+          set({
+            updateAvailableVersion: res.version,
+            updateNotes: res.body ?? null,
+          });
+          if (!silent) {
+            get().showToast(`发现新版本 v${res.version}，可一键升级`);
+          }
+        } else {
+          set({ updateAvailableVersion: null, updateNotes: null });
+          if (!silent) {
+            get().showToast('当前已是最新版本');
+          }
+        }
+      } catch (err) {
+        if (!silent) {
+          get().showToast(
+            `检查更新失败：${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      } finally {
+        set({ updateChecking: false });
+      }
+    },
+
+    installAppUpdate: async () => {
+      if (get().updateInstalling) return;
+      set({ updateInstalling: true, updateProgress: 0 });
+      try {
+        await downloadAndInstallUpdate((pct) => {
+          set({ updateProgress: pct });
+        });
+      } catch (err) {
+        set({ updateInstalling: false });
+        get().showToast(
+          `更新安装失败：${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    },
   };
 });

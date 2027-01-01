@@ -19,6 +19,7 @@ import {
 import type { ExportFormat } from '@/services/api';
 import { openInFileManager } from '@/services/tauri';
 import { type PreviewTab, useAppStore } from '@/store/useAppStore';
+import { AiAssistantView } from './AiAssistantView';
 import { BlockRenderer } from './BlockRenderer';
 import { CodeView } from './CodeView';
 import { JsonView } from './JsonView';
@@ -27,6 +28,7 @@ const TABS: { key: PreviewTab; label: string; shortLabel: string }[] = [
   { key: 'rendered', label: '渲染预览', shortLabel: '渲染' },
   { key: 'markdown', label: '源码 MD', shortLabel: 'MD' },
   { key: 'json', label: '结构化 JSON', shortLabel: 'JSON' },
+  { key: 'ai', label: 'AI 洞察', shortLabel: 'AI' },
 ];
 
 export function PreviewPane() {
@@ -425,6 +427,8 @@ export function PreviewPane() {
           <CodeView markdown={activeDoc.fullMarkdown} />
         ) : previewTab === 'json' ? (
           <JsonView data={activeDoc.rawJson} />
+        ) : previewTab === 'ai' ? (
+          <AiAssistantView taskId={activeDoc.taskId} />
         ) : (
           <div
             style={{

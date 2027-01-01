@@ -28,11 +28,29 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "createUpdaterArtifacts": true,
+    "targets": ["nsis", "msi"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "../python-sidecar/app": "python-sidecar/app",
+      "../python-sidecar/run_server.py": "python-sidecar/run_server.py",
+      "../python-sidecar/mcp_server.py": "python-sidecar/mcp_server.py",
+      "../python-sidecar/requirements.txt": "python-sidecar/requirements.txt"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUyRjkxMzFFODNFQkQ4QUEKUldTcTJPdURIaFA1NHFDRnJqVGJnM1AxMzI3ZlQyT1NMcC9tTDYxeHR2SG56bG1hNkp1eVYzWnQK",
+      "endpoints": [
+        "https://github.com/yixin8875/PrismDoc/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
