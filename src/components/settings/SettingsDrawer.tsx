@@ -7,6 +7,7 @@ import {
   Loader2,
   RefreshCw,
   Terminal,
+  Wrench,
   X,
 } from 'lucide-react';
 import { isTauriRuntime, pickDirectory } from '@/services/tauri';
@@ -88,6 +89,7 @@ const DEFAULT_CONFIG: ParseConfig = {
 export function SettingsDrawer() {
   const isOpen = useAppStore((s) => s.isSettingsOpen);
   const setOpen = useAppStore((s) => s.setSettingsOpen);
+  const setOnboardingOpen = useAppStore((s) => s.setOnboardingOpen);
   const config = useAppStore((s) => s.config);
   const health = useAppStore((s) => s.health);
   const apiClient = useAppStore((s) => s.apiClient);
@@ -807,12 +809,28 @@ export function SettingsDrawer() {
             </div>
           </div>
 
-          {/* 9. App Auto-Updater */}
+          {/* 9. App Auto-Updater & Runtime Wizard */}
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
-              应用版本与自动更新
+              运行环境、应用版本与自动更新
             </label>
             <div className="p-3 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-2.5">
+              <div className="flex items-center justify-between text-xs pb-2 border-b border-gray-200/70 dark:border-surface-border">
+                <div className="text-[11px] text-gray-600 dark:text-gray-300">
+                  Python 3.12 / uv 运行环境自检与一键初始化
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setOnboardingOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-surface-border hover:bg-gray-100 dark:hover:bg-white/5 text-[11px] font-medium flex items-center gap-1 shrink-0 transition"
+                >
+                  <Wrench className="w-3 h-3 text-brand-500" />
+                  <span>打开环境向导</span>
+                </button>
+              </div>
               <div className="flex items-center justify-between text-xs">
                 <div>
                   <span className="font-semibold text-gray-900 dark:text-white">

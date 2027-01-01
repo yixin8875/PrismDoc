@@ -63,6 +63,7 @@ export interface ParsedBlock {
   /** 归一化坐标 [x1, y1, x2, y2]，范围 0.0 ~ 1.0 */
   bbox: [number, number, number, number];
   content: string;
+  translatedContent?: string | null;
   rawLatex?: string;
   rawHtml?: string;
   imageUrl?: string;
@@ -138,4 +139,36 @@ export interface McpConfigResponse {
   pythonPath: string;
   serverScript: string;
   mcpJson: Record<string, unknown>;
+}
+
+export interface TranslateBlocksResponse {
+  taskId: string;
+  model: string;
+  targetLang: string;
+  translatedCount: number;
+  skippedCount: number;
+  totalCandidates: number;
+  blocks: ParsedBlock[];
+}
+
+export interface RuntimeStatus {
+  platform: string;
+  sidecarScriptFound: boolean;
+  sidecarDir: string;
+  uvFound: boolean;
+  uvPath?: string;
+  pythonFound: boolean;
+  pythonPath?: string;
+  venvReady: boolean;
+  mineruInstalled: boolean;
+  managedVenvDir: string;
+  needsSetup: boolean;
+}
+
+export interface RuntimeBootstrapEvent {
+  step: string;
+  progress: number;
+  log: string;
+  done: boolean;
+  error?: string;
 }

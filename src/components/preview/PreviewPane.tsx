@@ -12,8 +12,10 @@ import {
   FileText,
   FolderArchive,
   FolderOpen,
+  Languages,
   Loader2,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { ExportFormat } from '@/services/api';
@@ -40,11 +42,18 @@ export function PreviewPane() {
     loadingResultTaskId,
     previewTab,
     setPreviewTab,
+    currentPage,
     rightPaneWidthPercent,
     activeBlockId,
     selectionSource,
     selectionNonce,
     selectBlockFromPreview,
+    bilingualMode,
+    setBilingualMode,
+    bilingualTargetLang,
+    setBilingualTargetLang,
+    translatingTaskId,
+    translateDocumentBlocks,
     showToast,
   } = useAppStore();
 
@@ -61,6 +70,20 @@ export function PreviewPane() {
   const activeDoc = activeTaskId ? documents[activeTaskId] : undefined;
   const blocks = activeDoc?.blocks ?? [];
   const isLoading = activeTaskId !== null && loadingResultTaskId === activeTaskId;
+  const isTranslating =
+    activeTaskId !== null && translatingTaskId === activeTaskId;
+
+  const bilingualStats = useMemo(() => {
+    let translatable = 0;
+    let translated = 0;
+    for (const b of blocks) {
+      if (b.type === 'formula') continue;
+      if (!b.content.trim()) continue;
+      translatable += 1;
+      if (b.translatedContent?.trim()) translated += 1;
+    }
+    return { translatable, translated };
+  }, [blocks]);
 
   // Virtualizer for smooth rendering of 500+ block long documents
   const virtualizer = useVirtualizer({
@@ -255,6 +278,25 @@ export function PreviewPane() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={() => {
+              const next = !bilingualMode;
+              setBilingualMode(next);
+              if (next && previewTab !== 'rendered') {
+                setPreviewTab('rendered');
+              }
+            }}
+            disabled={!activeDoc}
+            className={`p-1.5 rounded-lg text-xs border transition disabled:opacity-40 ${
+              bilingualMode
+                ? 'bg-brand-500/15 border-brand-500/40 text-brand-600 dark:text-brand-400'
+                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 border-gray-200 dark:border-surface-border'
+            }`}
+            title="Block 级双语对照翻译（保留原图 BBox 联动）"
+          >
+            <Languages className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => {
               const next = !searchOpen;
               setSearchOpen(next);
               if (next) {
@@ -345,6 +387,70 @@ export function PreviewPane() {
           </div>
         </div>
       </div>
+
+      {/* Bilingual Block Translation Control Bar (preserves original BBox sync) */}
+      {bilingualMode && previewTab === 'rendered' && activeDoc && (
+        <div className="px-3 py-2 border-b border-gray-200 dark:border-surface-border bg-brand-500/[0.06] flex flex-wrap items-center justify-between gap-2 shrink-0 text-[11px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1 font-semibold text-brand-600 dark:text-brand-400 shrink-0">
+              <Languages className="w-3.5 h-3.5" />
+              <span>双语对照</span>
+            </span>
+            <select
+              value={bilingualTargetLang}
+              disabled={isTranslating}
+              onChange={(e) =>
+                setBilingualTargetLang(e.target.value as 'zh' | 'en')
+              }
+              className="rounded-md bg-white dark:bg-surface-elevated border border-gray-200 dark:border-surface-border px-1.5 py-0.5 text-[11px] text-gray-700 dark:text-gray-200"
+            >
+              <option value="zh">译为中文</option>
+              <option value="en">译为 English</option>
+            </select>
+            <span className="text-gray-500 dark:text-gray-400 font-mono tabular-nums shrink-0">
+              已译 {bilingualStats.translated}/{bilingualStats.translatable}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isTranslating}
+              onClick={() =>
+                void translateDocumentBlocks(activeDoc.taskId, {
+                  pageIndex: currentPage,
+                })
+              }
+              className="px-2 py-1 rounded-md bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white font-medium flex items-center gap-1 transition"
+              title={`仅翻译当前第 ${currentPage} 页（速度快）`}
+            >
+              {isTranslating ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Sparkles className="w-3 h-3" />
+              )}
+              <span>翻译当前页 P{currentPage}</span>
+            </button>
+            <button
+              type="button"
+              disabled={isTranslating}
+              onClick={() => void translateDocumentBlocks(activeDoc.taskId)}
+              className="px-2 py-1 rounded-md border border-brand-500/40 text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 disabled:opacity-50 font-medium transition"
+              title="批量翻译全文所有尚未翻译的区块"
+            >
+              翻译全文
+            </button>
+            <button
+              type="button"
+              onClick={() => setBilingualMode(false)}
+              className="p-1 rounded hover:bg-gray-200/70 dark:hover:bg-white/10 text-gray-400 hover:text-gray-700 dark:hover:text-white transition"
+              title="退出双语对照"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Ctrl+F Search Bar */}
       {searchOpen && activeDoc && (

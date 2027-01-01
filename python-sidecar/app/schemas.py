@@ -51,6 +51,7 @@ class RetryTaskRequest(BaseModel):
 
 class UpdateBlockRequest(BaseModel):
     content: str
+    translated_content: Optional[str] = Field(default=None, alias="translatedContent")
     raw_latex: Optional[str] = Field(default=None, alias="rawLatex")
     raw_html: Optional[str] = Field(default=None, alias="rawHtml")
 
@@ -82,6 +83,7 @@ class ParsedBlock(BaseModel):
     type: BlockType
     bbox: tuple[float, float, float, float]  # normalized [x1, y1, x2, y2] in 0.0..1.0
     content: str
+    translated_content: Optional[str] = Field(default=None, alias="translatedContent")
     raw_latex: Optional[str] = Field(default=None, alias="rawLatex")
     raw_html: Optional[str] = Field(default=None, alias="rawHtml")
     image_url: Optional[str] = Field(default=None, alias="imageUrl")
@@ -188,5 +190,26 @@ class McpConfigResponse(BaseModel):
     python_path: str = Field(alias="pythonPath")
     server_script: str = Field(alias="serverScript")
     mcp_json: dict[str, Any] = Field(alias="mcpJson")
+
+    model_config = {"populate_by_name": True}
+
+
+class TranslateBlocksRequest(BaseModel):
+    target_lang: str = Field(default="zh", alias="targetLang")
+    page_index: Optional[int] = Field(default=None, alias="pageIndex")
+    block_ids: Optional[list[str]] = Field(default=None, alias="blockIds")
+    overwrite: bool = False
+
+    model_config = {"populate_by_name": True}
+
+
+class TranslateBlocksResponse(BaseModel):
+    task_id: str = Field(alias="taskId")
+    model: str
+    target_lang: str = Field(alias="targetLang")
+    translated_count: int = Field(alias="translatedCount")
+    skipped_count: int = Field(alias="skippedCount")
+    total_candidates: int = Field(alias="totalCandidates")
+    blocks: list[ParsedBlock]
 
     model_config = {"populate_by_name": True}

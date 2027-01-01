@@ -15,7 +15,7 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
-from .ai_service import run_ai_analysis
+from .ai_service import run_ai_analysis, translate_document_blocks
 from .config import load_config, save_config
 from .exporters import (
     build_batch_export_zip,
@@ -39,6 +39,8 @@ from .schemas import (
     RetryTaskRequest,
     SidecarHealth,
     TaskItem,
+    TranslateBlocksRequest,
+    TranslateBlocksResponse,
     UpdateBlockRequest,
     WatchStatusResponse,
 )
@@ -420,7 +422,7 @@ def get_watch_status() -> WatchStatusResponse:
 
 
 @app.post("/api/tasks/{task_id}/ai", response_model=AiProcessResponse)
-def run_task_ai(task_id: str, payload: AiProcessRequest) -> AiProcessResponse:
+async def run_task_ai(task_id: str, payload: AiProcessRequest) -> AiProcessResponse:
     task = queue_manager.get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
@@ -429,18 +431,66 @@ def run_task_ai(task_id: str, payload: AiProcessRequest) -> AiProcessResponse:
         raise HTTPException(status_code=409, detail="任务尚未解析完成")
     cfg = load_config()
     try:
-        return run_ai_analysis(
-            task=task,
-            doc=doc,
-            config=cfg,
-            action=payload.action,
-            prompt=payload.prompt,
-            target_lang=payload.target_lang,
+        return await asyncio.to_thread(
+            run_ai_analysis,
+            task,
+            doc,
+            cfg,
+            payload.action,
+            payload.prompt,
+            payload.target_lang,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"AI 服务调用异常：{exc}") from exc
+
+
+@app.post("/api/tasks/{task_id}/translate-blocks", response_model=TranslateBlocksResponse)
+async def translate_task_blocks(
+    task_id: str,
+    payload: TranslateBlocksRequest,
+) -> TranslateBlocksResponse:
+    task = queue_manager.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    doc = queue_manager.get_result(task_id)
+    if not doc:
+        raise HTTPException(status_code=409, detail="任务尚未解析完成")
+    cfg = load_config()
+    try:
+        translations, translated_count, skipped_count, total_candidates, model = (
+            await asyncio.to_thread(
+                translate_document_blocks,
+                task,
+                doc,
+                cfg,
+                payload.target_lang,
+                payload.page_index,
+                payload.block_ids,
+                payload.overwrite,
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"双语翻译调用异常：{exc}") from exc
+
+    updated_doc = (
+        queue_manager.save_block_translations(task_id, translations)
+        if translations
+        else doc
+    ) or doc
+
+    return TranslateBlocksResponse(
+        taskId=task_id,
+        model=model,
+        targetLang=payload.target_lang,
+        translatedCount=translated_count,
+        skippedCount=skipped_count,
+        totalCandidates=total_candidates,
+        blocks=updated_doc.blocks,
+    )
 
 
 @app.get("/api/mcp/config", response_model=McpConfigResponse)

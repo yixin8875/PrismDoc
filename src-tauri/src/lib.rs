@@ -18,6 +18,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_sidecar_info,
             commands::restart_sidecar,
+            commands::get_runtime_status,
+            commands::bootstrap_python_env,
             commands::pick_documents,
             commands::pick_directory,
             commands::open_in_file_manager,

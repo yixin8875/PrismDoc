@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { AlertTriangle, Info, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, Info, RefreshCw, Wrench, X } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 
 export function StatusBanner() {
   const sidecarInfo = useAppStore((s) => s.sidecarInfo);
   const health = useAppStore((s) => s.health);
   const handleRestartSidecar = useAppStore((s) => s.handleRestartSidecar);
+  const setOnboardingOpen = useAppStore((s) => s.setOnboardingOpen);
   const [dismissedMockHint, setDismissedMockHint] = useState(false);
 
   if (sidecarInfo.status === 'error') {
@@ -17,13 +18,22 @@ export function StatusBanner() {
             Python Sidecar 连接异常：{sidecarInfo.message || '后端进程已停止响应'}
           </span>
         </div>
-        <button
-          onClick={() => void handleRestartSidecar()}
-          className="px-2.5 py-1 rounded bg-rose-500 hover:bg-rose-600 text-white font-medium flex items-center gap-1.5 shrink-0 transition"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>一键重启 Sidecar</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setOnboardingOpen(true)}
+            className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-rose-200 border border-rose-400/30 font-medium flex items-center gap-1.5 transition"
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            <span>环境引导</span>
+          </button>
+          <button
+            onClick={() => void handleRestartSidecar()}
+            className="px-2.5 py-1 rounded bg-rose-500 hover:bg-rose-600 text-white font-medium flex items-center gap-1.5 transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>一键重启 Sidecar</span>
+          </button>
+        </div>
       </div>
     );
   }

@@ -1,4 +1,7 @@
-use crate::sidecar::{SidecarInfo, SidecarManager};
+use crate::sidecar::{
+    bootstrap_python_env as run_bootstrap_python_env, inspect_runtime_status, RuntimeStatus,
+    SidecarInfo, SidecarManager,
+};
 use std::path::Path;
 use std::process::Command;
 use tauri::{AppHandle, State};
@@ -15,6 +18,29 @@ pub async fn restart_sidecar(state: State<'_, SidecarManager>) -> Result<Sidecar
     tauri::async_runtime::spawn_blocking(move || manager.restart())
         .await
         .map_err(|e| format!("重启 Sidecar 任务失败: {}", e))
+}
+
+#[tauri::command]
+pub async fn get_runtime_status() -> Result<RuntimeStatus, String> {
+    tauri::async_runtime::spawn_blocking(inspect_runtime_status)
+        .await
+        .map_err(|e| format!("检测运行环境失败: {}", e))
+}
+
+#[tauri::command]
+pub async fn bootstrap_python_env(
+    app: AppHandle,
+    state: State<'_, SidecarManager>,
+    install_mineru: bool,
+    mirror: Option<String>,
+) -> Result<RuntimeStatus, String> {
+    let manager = state.inner().clone();
+    let mirror_str = mirror.unwrap_or_else(|| "cn".to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        run_bootstrap_python_env(&app, &manager, install_mineru, &mirror_str)
+    })
+    .await
+    .map_err(|e| format!("环境初始化任务异常: {}", e))?
 }
 
 #[tauri::command]

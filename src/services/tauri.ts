@@ -1,5 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { SidecarInfo } from '@/types/types';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type {
+  RuntimeBootstrapEvent,
+  RuntimeStatus,
+  SidecarInfo,
+} from '@/types/types';
 
 declare global {
   interface Window {
@@ -33,6 +38,47 @@ export async function restartSidecar(): Promise<SidecarInfo> {
     };
   }
   return invoke<SidecarInfo>('restart_sidecar');
+}
+
+export async function getRuntimeStatus(): Promise<RuntimeStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      platform: 'browser',
+      sidecarScriptFound: true,
+      sidecarDir: 'python-sidecar',
+      uvFound: true,
+      pythonFound: true,
+      venvReady: true,
+      mineruInstalled: true,
+      managedVenvDir: '~/.prismdoc/.venv',
+      needsSetup: false,
+    };
+  }
+  return invoke<RuntimeStatus>('get_runtime_status');
+}
+
+export async function bootstrapPythonEnv(
+  installMineru: boolean,
+  mirror: 'cn' | 'pypi' = 'cn',
+): Promise<RuntimeStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('仅 Tauri 桌面客户端支持自动初始化本地 Python 环境');
+  }
+  return invoke<RuntimeStatus>('bootstrap_python_env', {
+    installMineru,
+    mirror,
+  });
+}
+
+export async function listenRuntimeBootstrap(
+  handler: (event: RuntimeBootstrapEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<RuntimeBootstrapEvent>('runtime-bootstrap-event', (e) => {
+    handler(e.payload);
+  });
 }
 
 export async function pickDocuments(): Promise<string[]> {

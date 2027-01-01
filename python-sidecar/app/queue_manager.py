@@ -259,6 +259,39 @@ class TaskQueueManager:
                 )
         return doc
 
+    def save_block_translations(
+        self,
+        task_id: str,
+        translations: dict[str, str],
+    ) -> Optional[ParsedDocument]:
+        task = self.get_task(task_id)
+        doc = self.get_result(task_id)
+        if not task or not doc:
+            return None
+
+        changed = False
+        for blk in doc.blocks:
+            if blk.id in translations:
+                blk.translated_content = translations[blk.id]
+                changed = True
+
+        if not changed:
+            return doc
+
+        with self._lock:
+            self._results[task_id] = doc
+        self._storage.save_result(doc)
+
+        if task.output_dir:
+            out_dir = Path(task.output_dir)
+            if out_dir.is_dir():
+                stem = Path(task.file_name).stem
+                (out_dir / f"{stem}.json").write_text(
+                    json.dumps(doc.model_dump(by_alias=True), ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+        return doc
+
     def delete_task(self, task_id: str) -> bool:
         with self._lock:
             ev = self._cancel_events.pop(task_id, None)

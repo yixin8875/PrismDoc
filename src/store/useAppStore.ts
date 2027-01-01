@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { SidecarApiClient } from '@/services/api';
-import { getSidecarInfo, restartSidecar } from '@/services/tauri';
+import {
+  getSidecarInfo,
+  isTauriRuntime,
+  restartSidecar,
+} from '@/services/tauri';
 import {
   checkAppUpdate,
   downloadAndInstallUpdate,
@@ -43,7 +47,13 @@ interface AppState {
   sidebarCollapsed: boolean;
   rightPaneWidthPercent: number;
   isSettingsOpen: boolean;
+  isOnboardingOpen: boolean;
   toastMessage: string | null;
+
+  // Bilingual block translation
+  bilingualMode: boolean;
+  bilingualTargetLang: 'zh' | 'en';
+  translatingTaskId: string | null;
 
   // Auto-updater
   updateChecking: boolean;
@@ -92,6 +102,17 @@ interface AppState {
   setSidebarCollapsed: (collapsed: boolean) => void;
   setRightPaneWidthPercent: (pct: number) => void;
   setSettingsOpen: (open: boolean) => void;
+  setOnboardingOpen: (open: boolean) => void;
+  setBilingualMode: (enabled: boolean) => void;
+  setBilingualTargetLang: (lang: 'zh' | 'en') => void;
+  translateDocumentBlocks: (
+    taskId: string,
+    options?: {
+      pageIndex?: number;
+      blockIds?: string[];
+      overwrite?: boolean;
+    },
+  ) => Promise<void>;
   showToast: (msg: string) => void;
 
   saveConfig: (cfg: ParseConfig) => Promise<void>;
@@ -221,7 +242,12 @@ export const useAppStore = create<AppState>((set, get) => {
     sidebarCollapsed: false,
     rightPaneWidthPercent: 42,
     isSettingsOpen: false,
+    isOnboardingOpen: false,
     toastMessage: null,
+
+    bilingualMode: false,
+    bilingualTargetLang: 'zh',
+    translatingTaskId: null,
 
     updateChecking: false,
     updateAvailableVersion: null,
@@ -267,6 +293,9 @@ export const useAppStore = create<AppState>((set, get) => {
             return;
           }
           if (info.status === 'error') {
+            if (isTauriRuntime()) {
+              set({ isOnboardingOpen: true });
+            }
             return;
           }
         } catch (err) {
@@ -356,6 +385,51 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ rightPaneWidthPercent: Math.max(28, Math.min(55, pct)) }),
 
     setSettingsOpen: (open) => set({ isSettingsOpen: open }),
+    setOnboardingOpen: (open) => set({ isOnboardingOpen: open }),
+    setBilingualMode: (enabled) => set({ bilingualMode: enabled }),
+    setBilingualTargetLang: (lang) => set({ bilingualTargetLang: lang }),
+
+    translateDocumentBlocks: async (taskId, options) => {
+      const { apiClient, bilingualTargetLang, translatingTaskId } = get();
+      if (!apiClient || translatingTaskId) return;
+      set({ translatingTaskId: taskId, bilingualMode: true });
+      try {
+        const res = await apiClient.translateBlocks(taskId, {
+          targetLang: bilingualTargetLang,
+          pageIndex: options?.pageIndex,
+          blockIds: options?.blockIds,
+          overwrite: options?.overwrite ?? false,
+        });
+        set((state) => {
+          const existing = state.documents[taskId];
+          if (!existing) return { translatingTaskId: null };
+          return {
+            translatingTaskId: null,
+            documents: {
+              ...state.documents,
+              [taskId]: {
+                ...existing,
+                blocks: res.blocks,
+              },
+            },
+          };
+        });
+        if (res.translatedCount > 0) {
+          get().showToast(
+            `双语对照翻译完成：新增 ${res.translatedCount} 个区块（${res.model}）`,
+          );
+        } else if (res.skippedCount > 0) {
+          get().showToast(`当前范围内 ${res.skippedCount} 个区块均已有译文`);
+        } else {
+          get().showToast('当前范围没有可翻译的文本区块');
+        }
+      } catch (err) {
+        set({ translatingTaskId: null });
+        get().showToast(
+          `双语翻译失败：${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    },
 
     showToast: (msg) => {
       if (toastTimer) window.clearTimeout(toastTimer);

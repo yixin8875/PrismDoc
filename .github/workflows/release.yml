@@ -55,9 +55,10 @@ jobs:
           releaseBody: |
             ## PrismDoc Release
 
-            - 支持自动静默检查与一键在线升级（Windows / macOS）
-            - 内置本地 MinerU 4.5 GPU 推理 + 远程 MinerU API（并发 ≤200 页自动分片与断点续传）
-            - 支持跨文档全文检索、RAG JSONL / 自包含单文件 MD 导出、AI 洞察与本地 MCP Server
+            - **首次启动 `uv` 零配置环境引导**：干净电脑安装后自动下载独立 `uv`、创建隔离 Python 3.12 环境并安装 Sidecar（可选本地 MinerU 引擎），支持清华镜像加速与实时日志
+            - **Block 级双语对照翻译（保留原图 BBox 联动）**：支持按当前页或全文批量翻译，原文与译文同框对照并保持与原图红框的精确双向高亮定位
+            - **应用内自动更新**：支持 Windows / macOS 静默检查与一键在线升级
+            - **全能解析工作台**：本地 MinerU 4.5 GPU 推理 + 远程 MinerU API（并发 ≤200 页自动分片与断点续传）、跨文档全文检索、RAG JSONL / 自包含单文件 MD 导出、AI 洞察与本地 MCP Server
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

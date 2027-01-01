@@ -9,6 +9,7 @@ import type {
   SidecarHealth,
   TaskItem,
   TaskStatus,
+  TranslateBlocksResponse,
   WatchStatusResponse,
 } from '@/types/types';
 
@@ -199,6 +200,24 @@ export class SidecarApiClient {
   ): Promise<AiProcessResponse> {
     return this.request<AiProcessResponse>(
       `/api/tasks/${encodeURIComponent(taskId)}/ai`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  async translateBlocks(
+    taskId: string,
+    payload: {
+      targetLang?: string;
+      pageIndex?: number;
+      blockIds?: string[];
+      overwrite?: boolean;
+    },
+  ): Promise<TranslateBlocksResponse> {
+    return this.request<TranslateBlocksResponse>(
+      `/api/tasks/${encodeURIComponent(taskId)}/translate-blocks`,
       {
         method: 'POST',
         body: JSON.stringify(payload),

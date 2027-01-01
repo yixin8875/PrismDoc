@@ -3,6 +3,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { SplitWorkspace } from '@/components/layout/SplitWorkspace';
 import { StatusBanner } from '@/components/layout/StatusBanner';
 import { TopBar } from '@/components/layout/TopBar';
+import { OnboardingModal } from '@/components/onboarding/OnboardingModal';
 import { SettingsDrawer } from '@/components/settings/SettingsDrawer';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -32,6 +33,7 @@ export function App() {
       <StatusBanner />
       <SplitWorkspace />
       <SettingsDrawer />
+      <OnboardingModal />
 
       {/* Bottom-center pill Toast */}
       {toastMessage && (

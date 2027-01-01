@@ -1,9 +1,13 @@
+import json
+import re
 from typing import Optional
 import httpx
 
-from .schemas import AiAction, AiProcessResponse, ParseConfig, ParsedDocument, TaskItem
+from .schemas import AiAction, AiProcessResponse, ParseConfig, ParsedBlock, ParsedDocument, TaskItem
 
 MAX_CONTEXT_CHARS = 32000
+MAX_TRANSLATE_BATCH_BLOCKS = 10
+MAX_TRANSLATE_BATCH_CHARS = 4500
 
 
 def _prepare_context(markdown: str) -> tuple[str, bool]:
@@ -68,14 +72,7 @@ def build_ai_messages(
     ]
 
 
-def run_ai_analysis(
-    task: TaskItem,
-    doc: ParsedDocument,
-    config: ParseConfig,
-    action: AiAction,
-    prompt: Optional[str] = None,
-    target_lang: Optional[str] = "zh",
-) -> AiProcessResponse:
+def _resolve_ai_client_params(config: ParseConfig) -> tuple[str, dict[str, str], str]:
     base_url = (config.ai_base_url or "").strip().rstrip("/")
     if not base_url:
         raise ValueError("未配置 AI 模型 Base URL，请在「解析配置」中填写 OpenAI 兼容接口地址。")
@@ -86,20 +83,20 @@ def run_ai_analysis(
         raise ValueError("未配置 AI API Key：请在「解析配置 → AI 扩展」中填写 API Key（本地 Ollama/vLLM 无需填写）。")
 
     model = (config.ai_model or "gpt-4o-mini").strip()
-    context_md, truncated = _prepare_context(doc.full_markdown)
-    messages = build_ai_messages(
-        action=action,
-        file_name=task.file_name,
-        context_md=context_md,
-        custom_prompt=prompt,
-        target_lang=target_lang,
-    )
-
     endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
+    return endpoint, headers, model
 
+
+def _call_chat_completion(
+    endpoint: str,
+    headers: dict[str, str],
+    model: str,
+    messages: list[dict[str, str]],
+    temperature: float = 0.3,
+) -> str:
     with httpx.Client(timeout=120.0, follow_redirects=True) as client:
         resp = client.post(
             endpoint,
@@ -107,7 +104,7 @@ def run_ai_analysis(
             json={
                 "model": model,
                 "messages": messages,
-                "temperature": 0.2 if action == "extract_json" else 0.4,
+                "temperature": temperature,
             },
         )
         if resp.status_code in (401, 403):
@@ -119,10 +116,167 @@ def run_ai_analysis(
     choices = data.get("choices") or []
     if not choices:
         raise ValueError("AI 接口未返回有效内容")
-    content = str((choices[0].get("message") or {}).get("content") or "").strip()
+    return str((choices[0].get("message") or {}).get("content") or "").strip()
+
+
+def run_ai_analysis(
+    task: TaskItem,
+    doc: ParsedDocument,
+    config: ParseConfig,
+    action: AiAction,
+    prompt: Optional[str] = None,
+    target_lang: Optional[str] = "zh",
+) -> AiProcessResponse:
+    endpoint, headers, model = _resolve_ai_client_params(config)
+    context_md, truncated = _prepare_context(doc.full_markdown)
+    messages = build_ai_messages(
+        action=action,
+        file_name=task.file_name,
+        context_md=context_md,
+        custom_prompt=prompt,
+        target_lang=target_lang,
+    )
+    content = _call_chat_completion(
+        endpoint=endpoint,
+        headers=headers,
+        model=model,
+        messages=messages,
+        temperature=0.2 if action == "extract_json" else 0.4,
+    )
     return AiProcessResponse(
         action=action,
         model=model,
         content=content,
         truncated=truncated,
     )
+
+
+def _is_translatable_block(block: ParsedBlock) -> bool:
+    if block.type == "formula":
+        return False
+    stripped = block.content.strip()
+    if not stripped:
+        return False
+    # Skip image-only figure blocks with no readable caption text
+    if block.type == "figure":
+        without_imgs = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", stripped).strip()
+        if not without_imgs:
+            return False
+    return True
+
+
+def _extract_json_mapping(raw_text: str) -> dict[str, str]:
+    text = raw_text.strip()
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL)
+    if fenced:
+        text = fenced.group(1)
+    else:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            text = text[start : end + 1]
+
+    parsed = json.loads(text)
+    if not isinstance(parsed, dict):
+        raise ValueError("翻译模型返回格式非 JSON 对象")
+    result: dict[str, str] = {}
+    for k, v in parsed.items():
+        if isinstance(v, str) and v.strip():
+            result[str(k)] = v.strip()
+    return result
+
+
+def translate_document_blocks(
+    task: TaskItem,
+    doc: ParsedDocument,
+    config: ParseConfig,
+    target_lang: str = "zh",
+    page_index: Optional[int] = None,
+    block_ids: Optional[list[str]] = None,
+    overwrite: bool = False,
+) -> tuple[dict[str, str], int, int, int, str]:
+    """Batch-translate parsed blocks while preserving block IDs for BBox sync."""
+    endpoint, headers, model = _resolve_ai_client_params(config)
+    id_filter = set(block_ids) if block_ids else None
+
+    candidates: list[ParsedBlock] = []
+    for blk in doc.blocks:
+        if page_index is not None and blk.page_index != page_index:
+            continue
+        if id_filter is not None and blk.id not in id_filter:
+            continue
+        if not _is_translatable_block(blk):
+            continue
+        candidates.append(blk)
+
+    if not candidates:
+        return {}, 0, 0, 0, model
+
+    to_translate: list[ParsedBlock] = []
+    skipped = 0
+    for blk in candidates:
+        if blk.translated_content and not overwrite:
+            skipped += 1
+            continue
+        to_translate.append(blk)
+
+    if not to_translate:
+        return {}, 0, skipped, len(candidates), model
+
+    # Partition into safe batches
+    batches: list[list[ParsedBlock]] = []
+    cur_batch: list[ParsedBlock] = []
+    cur_chars = 0
+    for blk in to_translate:
+        blen = len(blk.content)
+        if cur_batch and (
+            len(cur_batch) >= MAX_TRANSLATE_BATCH_BLOCKS
+            or cur_chars + blen > MAX_TRANSLATE_BATCH_CHARS
+        ):
+            batches.append(cur_batch)
+            cur_batch = []
+            cur_chars = 0
+        cur_batch.append(blk)
+        cur_chars += blen
+    if cur_batch:
+        batches.append(cur_batch)
+
+    lang_label = "简体中文" if target_lang.lower().startswith("zh") else "English"
+    all_translations: dict[str, str] = {}
+
+    for batch in batches:
+        payload_map = {blk.id: blk.content for blk in batch}
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    f"你是专业学术与技术文档翻译助手。请将输入 JSON 对象中每个区块的 Markdown 文本精准翻译为{lang_label}。\n"
+                    "严格遵守：\n"
+                    "1. 仅输出合法 JSON 对象，键名（block_id）必须与输入完全一致，值为对应的翻译结果字符串。\n"
+                    "2. 完整保留 Markdown 标题前缀（#）、加粗、列表、表格结构以及所有 LaTeX 数学公式（$...$ / $$...$$）与图片语法。\n"
+                    "3. 不要输出任何 JSON 以外的解释文字。"
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"文档：《{task.file_name}》\n"
+                    f"请翻译以下区块并返回 JSON 对象：\n"
+                    f"{json.dumps(payload_map, ensure_ascii=False, indent=2)}"
+                ),
+            },
+        ]
+
+        raw_out = _call_chat_completion(
+            endpoint=endpoint,
+            headers=headers,
+            model=model,
+            messages=messages,
+            temperature=0.2,
+        )
+        mapping = _extract_json_mapping(raw_out)
+        for blk in batch:
+            if blk.id in mapping:
+                all_translations[blk.id] = mapping[blk.id]
+
+    return all_translations, len(all_translations), skipped, len(candidates), model
