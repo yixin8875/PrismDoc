@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.venv/
+python-sidecar/.venv/
+python-sidecar/**/__pycache__/
+src-tauri/target/
+src-tauri/gen/
+*.pyc
+*.pyo
+*.db
+*.db-journal
+*.key
+.env
+.env.*
+.DS_Store
+Thumbs.db

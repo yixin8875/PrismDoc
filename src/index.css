@@ -1,0 +1,257 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-app: #f9fafb;
+  --bg-panel: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-canvas: #f3f4f6;
+  --border-subtle: #e5e7eb;
+  --text-primary: #111827;
+  --text-secondary: #6b7280;
+  --accent: #5e6ad2;
+}
+
+html.dark {
+  --bg-app: #0f1115;
+  --bg-panel: #15181e;
+  --bg-elevated: #1c2028;
+  --bg-canvas: #0b0d11;
+  --border-subtle: #262b36;
+  --text-primary: #f3f4f6;
+  --text-secondary: #9ca3af;
+  --accent: #5e6ad2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  overflow: hidden;
+  user-select: none;
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', -apple-system, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+.selectable {
+  user-select: text;
+}
+
+/* BBox semantic color variables matching reference UI */
+.type-title {
+  --bbox-color: #3b82f6;
+  --bbox-bg: rgba(59, 130, 246, 0.07);
+  --bbox-bg-active: rgba(59, 130, 246, 0.16);
+  --bbox-ring: rgba(59, 130, 246, 0.24);
+}
+.type-text {
+  --bbox-color: #10b981;
+  --bbox-bg: rgba(16, 185, 129, 0.06);
+  --bbox-bg-active: rgba(16, 185, 129, 0.15);
+  --bbox-ring: rgba(16, 185, 129, 0.24);
+}
+.type-formula {
+  --bbox-color: #8b5cf6;
+  --bbox-bg: rgba(139, 92, 246, 0.08);
+  --bbox-bg-active: rgba(139, 92, 246, 0.18);
+  --bbox-ring: rgba(139, 92, 246, 0.26);
+}
+.type-table {
+  --bbox-color: #f59e0b;
+  --bbox-bg: rgba(245, 158, 11, 0.08);
+  --bbox-bg-active: rgba(245, 158, 11, 0.18);
+  --bbox-ring: rgba(245, 158, 11, 0.26);
+}
+.type-figure {
+  --bbox-color: #f43f5e;
+  --bbox-bg: rgba(244, 63, 94, 0.08);
+  --bbox-bg-active: rgba(244, 63, 94, 0.18);
+  --bbox-ring: rgba(244, 63, 94, 0.26);
+}
+
+/* Canvas BBox Overlay */
+.bbox {
+  position: absolute;
+  border: 1.5px solid var(--bbox-color);
+  background-color: var(--bbox-bg);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bbox-label {
+  position: absolute;
+  top: -15px;
+  left: -1px;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #ffffff;
+  background-color: var(--bbox-color);
+  z-index: 20;
+  opacity: 0.92;
+  pointer-events: none;
+  transition: all 0.18s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  white-space: nowrap;
+}
+
+.bbox:hover,
+.bbox.active,
+.bbox.hovered {
+  border-width: 2px;
+  background-color: var(--bbox-bg-active);
+  box-shadow: 0 0 0 3px var(--bbox-ring);
+  z-index: 15;
+}
+
+.bbox:hover .bbox-label,
+.bbox.active .bbox-label,
+.bbox.hovered .bbox-label {
+  opacity: 1;
+}
+
+.bboxes-hidden .bbox {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Right preview block semantic highlight */
+.result-block {
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  border: 1px solid transparent;
+}
+
+.result-block.is-hovered {
+  border-color: color-mix(in srgb, var(--bbox-color, #5e6ad2) 65%, transparent);
+  background-color: rgba(94, 106, 210, 0.05);
+}
+
+.result-block.is-active {
+  border-color: var(--bbox-color, #5e6ad2);
+  background-color: rgba(94, 106, 210, 0.08);
+  box-shadow: 0 0 0 3px rgba(94, 106, 210, 0.12);
+}
+
+/* Realistic paper sheet elevation */
+.paper-sheet {
+  box-shadow:
+    0 12px 40px -10px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(0, 0, 0, 0.06);
+  transition: width 0.16s ease;
+}
+
+/* Right pane container queries for narrow-window responsiveness */
+.preview-pane-container {
+  container-type: inline-size;
+  container-name: preview-pane;
+}
+
+@container preview-pane (max-width: 430px) {
+  .preview-action-label {
+    display: none;
+  }
+  .preview-tab-long {
+    display: none;
+  }
+  .preview-tab-short {
+    display: inline;
+  }
+}
+
+@container preview-pane (min-width: 431px) {
+  .preview-action-label {
+    display: inline;
+  }
+  .preview-tab-long {
+    display: inline;
+  }
+  .preview-tab-short {
+    display: none;
+  }
+}
+
+/* Syntax highlight tokens for Raw MD / JSON */
+.code-key {
+  color: #0284c7;
+}
+.code-str {
+  color: #15803d;
+}
+.code-num {
+  color: #b45309;
+}
+.code-md-h {
+  color: #4f46e5;
+  font-weight: 600;
+}
+.code-md-math {
+  color: #7e22ce;
+}
+
+html.dark .code-key {
+  color: #7dd3fc;
+}
+html.dark .code-str {
+  color: #86efac;
+}
+html.dark .code-num {
+  color: #fcd34d;
+}
+html.dark .code-md-h {
+  color: #818cf8;
+  font-weight: 600;
+}
+html.dark .code-md-math {
+  color: #c084fc;
+}
+
+/* KaTeX typography polish */
+.mineru-markdown .katex-display {
+  margin: 0.4rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.15rem 0;
+}
+
+.mineru-markdown .katex {
+  font-size: 1.05em;
+}
+
+/* Toast animation */
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+.toast-enter {
+  animation: toastIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(156, 163, 175, 0.45);
+}

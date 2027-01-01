@@ -1,0 +1,109 @@
+import {
+  FileText,
+  Moon,
+  PanelLeft,
+  SlidersHorizontal,
+  Sun,
+} from 'lucide-react';
+import { useAppStore } from '@/store/useAppStore';
+import { PrismDocLogo } from './PrismDocLogo';
+
+function formatDuration(ms?: number): string {
+  if (!ms) return '';
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+export function TopBar() {
+  const {
+    theme,
+    toggleTheme,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+    health,
+    setSettingsOpen,
+    activeTaskId,
+    tasks,
+  } = useAppStore();
+
+  const activeTask = tasks.find((t) => t.id === activeTaskId);
+
+  const versionTag =
+    health?.mode === 'real' ? `v${health.mineruVersion}` : 'Mock';
+
+  const statusMeta = !activeTask
+    ? '拖入文档开始解析'
+    : activeTask.status === 'completed'
+      ? `${activeTask.pageCount || 1} 页 · 解析完成${activeTask.durationMs ? ` (${formatDuration(activeTask.durationMs)})` : ''}`
+      : activeTask.status === 'processing'
+        ? `${activeTask.pageCount || 1} 页 · 解析中 ${activeTask.progress}%`
+        : activeTask.status === 'failed'
+          ? '解析失败'
+          : '队列等待中';
+
+  return (
+    <header
+      data-tauri-drag-region
+      className="h-12 shrink-0 flex items-center justify-between gap-3 px-4 bg-white/90 dark:bg-surface-panel/95 backdrop-blur-md border-b border-gray-200 dark:border-surface-border z-30"
+    >
+      {/* Left: sidebar toggle + logo */}
+      <div className="flex items-center gap-3 shrink-0">
+        <button
+          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+          className="p-1.5 rounded-md text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-100 dark:hover:bg-white/5 transition"
+          title={sidebarCollapsed ? '展开左侧队列' : '收起左侧队列'}
+        >
+          <PanelLeft className="w-4 h-4" />
+        </button>
+
+        <div className="h-4 w-px bg-gray-200 dark:bg-surface-border" />
+
+        <div className="flex items-center gap-2.5">
+          <PrismDocLogo className="w-6 h-6 shrink-0 shadow-sm shadow-brand-500/20 rounded-md" />
+          <span className="font-semibold text-sm tracking-tight text-gray-900 dark:text-white">
+            PrismDoc
+          </span>
+          <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400 border border-gray-200/80 dark:border-white/10">
+            {versionTag}
+          </span>
+        </div>
+      </div>
+
+      {/* Center: active document breadcrumb pill */}
+      <div className="hidden lg:flex items-center gap-2 min-w-0 max-w-[420px] text-xs text-gray-500 dark:text-gray-400 bg-gray-100/70 dark:bg-white/[0.03] px-3 py-1 rounded-full border border-gray-200/70 dark:border-surface-border">
+        <FileText className="w-3.5 h-3.5 text-brand-500 shrink-0" />
+        <span className="font-medium text-gray-700 dark:text-gray-200 truncate">
+          {activeTask ? activeTask.fileName : '未选择文档'}
+        </span>
+        <span className="text-gray-300 dark:text-gray-600 shrink-0">•</span>
+        <span className="shrink-0 whitespace-nowrap">{statusMeta}</span>
+      </div>
+
+      {/* Right: theme toggle + settings */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          onClick={toggleTheme}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent hover:border-gray-200 dark:hover:border-surface-border transition"
+          title="切换深浅色主题"
+        >
+          {theme === 'dark' ? (
+            <Sun className="w-3.5 h-3.5" />
+          ) : (
+            <Moon className="w-3.5 h-3.5" />
+          )}
+          <span className="hidden sm:inline">
+            {theme === 'dark' ? '亮色模式' : '暗色模式'}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setSettingsOpen(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-white/10 dark:hover:bg-white/15 dark:text-white border border-transparent dark:border-white/10 shadow-sm transition"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>解析配置</span>
+        </button>
+      </div>
+    </header>
+  );
+}

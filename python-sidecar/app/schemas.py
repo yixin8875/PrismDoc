@@ -1,0 +1,160 @@
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, Field
+
+ParseTier = Literal["flash", "basic", "standard", "advanced"]
+InferenceBackend = Literal["auto", "cuda", "mps", "cpu", "mineru_api", "remote_http"]
+TaskStatus = Literal["queued", "processing", "completed", "failed", "cancelled"]
+BlockType = Literal["title", "text", "formula", "table", "figure"]
+
+
+class ParseConfig(BaseModel):
+    tier: ParseTier = "standard"
+    backend: InferenceBackend = "auto"
+    remote_base_url: Optional[str] = Field(default=None, alias="remoteBaseUrl")
+    remote_api_key: Optional[str] = Field(default=None, alias="remoteApiKey")
+    api_chunk_max_pages: int = Field(default=200, alias="apiChunkMaxPages")
+    api_concurrency: int = Field(default=2, alias="apiConcurrency")
+    # Stage 2: Smart routing (local GPU vs remote MinerU API)
+    smart_routing_enabled: bool = Field(default=False, alias="smartRoutingEnabled")
+    smart_routing_page_threshold: int = Field(default=30, alias="smartRoutingPageThreshold")
+    # Stage 2: Watch folder auto-ingestion
+    watch_enabled: bool = Field(default=False, alias="watchEnabled")
+    watch_dir: str = Field(default="", alias="watchDir")
+    enable_formula: bool = Field(default=True, alias="enableFormula")
+    enable_table: bool = Field(default=True, alias="enableTable")
+    extract_images: bool = Field(default=True, alias="extractImages")
+    ocr_lang: Literal["auto", "ch", "en", "multi"] = Field(default="auto", alias="ocrLang")
+    output_dir: str = Field(default="", alias="outputDir")
+    model_dir: str = Field(default="", alias="modelDir")
+
+    model_config = {"populate_by_name": True}
+
+
+class CreateTaskRequest(BaseModel):
+    file_paths: list[str]
+    config_override: Optional[dict[str, Any]] = None
+    page_range: Optional[str] = Field(default=None, alias="pageRange")
+
+    model_config = {"populate_by_name": True}
+
+
+class RetryTaskRequest(BaseModel):
+    page_range: Optional[str] = Field(default=None, alias="pageRange")
+    resume_chunks: bool = Field(default=True, alias="resumeChunks")
+
+    model_config = {"populate_by_name": True}
+
+
+class UpdateBlockRequest(BaseModel):
+    content: str
+    raw_latex: Optional[str] = Field(default=None, alias="rawLatex")
+    raw_html: Optional[str] = Field(default=None, alias="rawHtml")
+
+    model_config = {"populate_by_name": True}
+
+
+class TaskItem(BaseModel):
+    id: str
+    file_name: str = Field(alias="fileName")
+    file_path: str = Field(alias="filePath")
+    file_size_bytes: int = Field(alias="fileSizeBytes")
+    page_count: int = Field(default=0, alias="pageCount")
+    page_range: Optional[str] = Field(default=None, alias="pageRange")
+    tier: ParseTier = "standard"
+    status: TaskStatus = "queued"
+    stage: Optional[str] = None
+    progress: int = 0
+    duration_ms: Optional[int] = Field(default=None, alias="durationMs")
+    error_message: Optional[str] = Field(default=None, alias="errorMessage")
+    output_dir: Optional[str] = Field(default=None, alias="outputDir")
+    created_at: str = Field(alias="createdAt")
+
+    model_config = {"populate_by_name": True}
+
+
+class ParsedBlock(BaseModel):
+    id: str
+    page_index: int = Field(alias="pageIndex")  # 1-based
+    type: BlockType
+    bbox: tuple[float, float, float, float]  # normalized [x1, y1, x2, y2] in 0.0..1.0
+    content: str
+    raw_latex: Optional[str] = Field(default=None, alias="rawLatex")
+    raw_html: Optional[str] = Field(default=None, alias="rawHtml")
+    image_url: Optional[str] = Field(default=None, alias="imageUrl")
+
+    model_config = {"populate_by_name": True}
+
+
+class ParsedDocument(BaseModel):
+    task_id: str = Field(alias="taskId")
+    page_count: int = Field(alias="pageCount")
+    full_markdown: str = Field(alias="fullMarkdown")
+    blocks: list[ParsedBlock]
+    raw_json: dict[str, Any] = Field(alias="rawJson")
+
+    model_config = {"populate_by_name": True}
+
+
+class SidecarHealth(BaseModel):
+    status: Literal["ok", "error"] = "ok"
+    mineru_version: str = Field(alias="mineruVersion")
+    device: str
+    device_name: str = Field(alias="deviceName")
+    mode: Literal["mock", "real"]
+
+    model_config = {"populate_by_name": True}
+
+
+class ModelRepoStatus(BaseModel):
+    name: str
+    tier: str
+    description: str
+    installed: bool
+    path: str
+    size_mb: float = Field(alias="sizeMb")
+
+    model_config = {"populate_by_name": True}
+
+
+class ModelsStatusResponse(BaseModel):
+    base_dir: str = Field(alias="baseDir")
+    small_backend: str = Field(alias="smallBackend")
+    vlm_engine: str = Field(alias="vlmEngine")
+    downloading: bool = False
+    download_message: Optional[str] = Field(default=None, alias="downloadMessage")
+    download_error: Optional[str] = Field(default=None, alias="downloadError")
+    repos: list[ModelRepoStatus]
+
+    model_config = {"populate_by_name": True}
+
+
+class ModelDownloadRequest(BaseModel):
+    tier: Literal["basic", "standard"] = "standard"
+    source: Literal["modelscope", "huggingface", "auto"] = "modelscope"
+
+
+class BatchExportRequest(BaseModel):
+    task_ids: list[str] = Field(alias="taskIds")
+    format: Literal["md", "md_embedded", "rag_jsonl", "json"] = "md"
+
+    model_config = {"populate_by_name": True}
+
+
+class GlobalSearchHit(BaseModel):
+    task_id: str = Field(alias="taskId")
+    file_name: str = Field(alias="fileName")
+    block_id: str = Field(alias="blockId")
+    page_index: int = Field(alias="pageIndex")
+    block_type: BlockType = Field(alias="blockType")
+    snippet: str
+
+    model_config = {"populate_by_name": True}
+
+
+class WatchStatusResponse(BaseModel):
+    enabled: bool
+    watch_dir: str = Field(alias="watchDir")
+    tracked_files_count: int = Field(alias="trackedFilesCount")
+    last_ingested_file: Optional[str] = Field(default=None, alias="lastIngestedFile")
+
+    model_config = {"populate_by_name": True}

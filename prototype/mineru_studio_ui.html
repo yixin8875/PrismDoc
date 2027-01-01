@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MinerU Studio — 桌面端交互原型</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Segoe UI', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-app: #F8FAFC;
+      --bg-panel: #FFFFFF;
+      --bg-canvas: #F1F5F9;
+      --border-subtle: #E2E8F0;
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --accent: #4F46E5;
+    }
+    html.dark {
+      --bg-app: #0B0D12;
+      --bg-panel: #11141C;
+      --bg-canvas: #0E1117;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --accent: #6366F1;
+    }
+    body {
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      overflow: hidden;
+      user-select: none;
+    }
+    .panel {
+      background-color: var(--bg-panel);
+      border-color: var(--border-subtle);
+    }
+    .canvas-bg {
+      background-color: var(--bg-canvas);
+      background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    /* BBox 语义样式 */
+    .bbox {
+      position: absolute;
+      border-width: 1.5px;
+      border-style: solid;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .bbox-label {
+      position: absolute;
+      top: -19px;
+      left: -1px;
+      font-size: 10px;
+      line-height: 16px;
+      padding: 0 5px;
+      border-radius: 3px 3px 0 0;
+      font-weight: 600;
+      color: #fff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+      white-space: nowrap;
+    }
+    .bbox:hover .bbox-label,
+    .bbox.active .bbox-label {
+      opacity: 1;
+    }
+    .bbox[data-type="title"] { border-color: #6366F1; background: rgba(99, 102, 241, 0.06); }
+    .bbox[data-type="title"]:hover, .bbox[data-type="title"].active { background: rgba(99, 102, 241, 0.18); box-shadow: 0 0 0 2px rgba(99,102,241,0.35); }
+    .bbox[data-type="title"] .bbox-label { background: #6366F1; }
+
+    .bbox[data-type="text"] { border-color: #3B82F6; background: rgba(59, 130, 246, 0.05); }
+    .bbox[data-type="text"]:hover, .bbox[data-type="text"].active { background: rgba(59, 130, 246, 0.14); box-shadow: 0 0 0 2px rgba(59,130,246,0.35); }
+    .bbox[data-type="text"] .bbox-label { background: #3B82F6; }
+
+    .bbox[data-type="formula"] { border-color: #A855F7; background: rgba(168, 85, 247, 0.08); }
+    .bbox[data-type="formula"]:hover, .bbox[data-type="formula"].active { background: rgba(168, 85, 247, 0.20); box-shadow: 0 0 0 2px rgba(168,85,247,0.38); }
+    .bbox[data-type="formula"] .bbox-label { background: #A855F7; }
+
+    .bbox[data-type="table"] { border-color: #10B981; background: rgba(16, 185, 129, 0.07); }
+    .bbox[data-type="table"]:hover, .bbox[data-type="table"].active { background: rgba(16, 185, 129, 0.18); box-shadow: 0 0 0 2px rgba(16,185,129,0.38); }
+    .bbox[data-type="table"] .bbox-label { background: #10B981; }
+
+    .bbox[data-type="figure"] { border-color: #F59E0B; background: rgba(245, 158, 11, 0.07); }
+    .bbox[data-type="figure"]:hover, .bbox[data-type="figure"].active { background: rgba(245, 158, 11, 0.18); box-shadow: 0 0 0 2px rgba(245,158,11,0.38); }
+    .bbox[data-type="figure"] .bbox-label { background: #F59E0B; }
+
+    .bboxes-hidden .bbox { opacity: 0; pointer-events: none; }
+
+    /* 自定义细滚动条 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.48); }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col text-sm">
+
+  <!-- 顶部栏 TopBar -->
+  <header class="panel h-12 border-b flex items-center justify-between px-4 shrink-0 z-20">
+    <div class="flex items-center gap-3">
+      <div class="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 font-bold text-xs">
+        MU
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="font-semibold tracking-tight text-[14px]">MinerU Studio</span>
+        <span class="text-[11px] px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-medium">v0.1 Prototype</span>
+      </div>
+      <div class="h-4 w-px bg-slate-500/20 mx-1"></div>
+      <div class="flex items-center gap-1.5 text-xs text-slate-400" title="Python Sidecar 已连接 · CUDA 可用">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]"></span>
+        <span>Sidecar 就绪</span>
+        <span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-500/10 text-slate-400 font-mono">CUDA · RTX 4070</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="btnOpenSettings" class="px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-500/20 hover:bg-slate-500/10 transition flex items-center gap-1.5">
+        <span>⚙</span><span>解析配置</span>
+      </button>
+      <button id="btnToggleTheme" class="px-2.5 py-1.5 rounded-md text-xs font-medium border border-slate-500/20 hover:bg-slate-500/10 transition" title="切换深浅色主题">
+        ☀ / 🌙
+      </button>
+      <button id="btnExport" class="px-3 py-1.5 rounded-md text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-sm">
+        导出 Markdown
+      </button>
+    </div>
+  </header>
+
+  <!-- 三栏工作区 -->
+  <main class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- 左栏：任务队列 -->
+    <aside class="panel w-[268px] border-r flex flex-col shrink-0">
+      <div class="p-3 border-b" style="border-color: var(--border-subtle);">
+        <div id="dropzone" class="border border-dashed border-indigo-500/40 hover:border-indigo-400 bg-indigo-500/5 hover:bg-indigo-500/10 rounded-lg p-3.5 text-center cursor-pointer transition">
+          <div class="text-indigo-400 text-base mb-1">＋</div>
+          <div class="text-xs font-medium">拖入或点击导入文档</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">PDF / PNG / DOCX / PPTX</div>
+        </div>
+      </div>
+
+      <div class="px-3 pt-2.5 pb-1.5 flex items-center gap-1 text-[11px] text-slate-400">
+        <button class="filter-btn px-2 py-1 rounded bg-indigo-500/15 text-indigo-400 font-medium" data-filter="all">全部</button>
+        <button class="filter-btn px-2 py-1 rounded hover:bg-slate-500/10" data-filter="processing">解析中</button>
+        <button class="filter-btn px-2 py-1 rounded hover:bg-slate-500/10" data-filter="completed">已完成</button>
+      </div>
+
+      <div id="taskList" class="flex-1 overflow-y-auto p-2 space-y-1.5"></div>
+    </aside>
+
+    <!-- 中栏：原文版面识别画布 -->
+    <section class="flex-1 flex flex-col min-w-0 canvas-bg relative">
+      <!-- 画布工具条 -->
+      <div class="panel h-10 border-b px-3 flex items-center justify-between text-xs shrink-0">
+        <div class="flex items-center gap-2">
+          <button id="prevPage" class="px-2 py-1 rounded hover:bg-slate-500/10 border border-slate-500/20">‹</button>
+          <span class="font-mono text-[11px] text-slate-400"><span id="pageNum">1</span> / 1</span>
+          <button id="nextPage" class="px-2 py-1 rounded hover:bg-slate-500/10 border border-slate-500/20">›</button>
+          <div class="h-3.5 w-px bg-slate-500/20 mx-1"></div>
+          <button id="zoomOut" class="px-2 py-1 rounded hover:bg-slate-500/10">−</button>
+          <span id="zoomLabel" class="font-mono text-[11px] w-10 text-center">100%</span>
+          <button id="zoomIn" class="px-2 py-1 rounded hover:bg-slate-500/10">＋</button>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <div class="hidden xl:flex items-center gap-2 text-[11px] text-slate-400">
+            <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-indigo-500 inline-block"></i>标题</span>
+            <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-blue-500 inline-block"></i>正文</span>
+            <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-purple-500 inline-block"></i>公式</span>
+            <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-emerald-500 inline-block"></i>表格</span>
+            <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-amber-500 inline-block"></i>图表</span>
+          </div>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none">
+            <input id="toggleBBox" type="checkbox" checked class="accent-indigo-500" />
+            <span class="text-[11px] font-medium">版面检测框</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 页面渲染区域 -->
+      <div class="flex-1 overflow-auto flex justify-center items-start p-6">
+        <div id="pageStage" class="relative bg-white text-slate-900 shadow-2xl rounded-sm transition-transform origin-top" style="width: 560px; height: 760px;">
+          <!-- 模拟论文 PDF 页面视觉内容 -->
+          <div class="p-10 h-full flex flex-col justify-between pointer-events-none select-none text-[11px] leading-relaxed">
+            <div>
+              <div class="text-center mb-5">
+                <div class="text-[17px] font-bold tracking-tight text-slate-900">Attention Is All You Need (MinerU Demo)</div>
+                <div class="text-[10px] text-slate-500 mt-1">Ashish Vaswani · Noam Shazeer · Niki Parmar · Jakob Uszkoreit</div>
+              </div>
+
+              <div class="mb-4 text-justify text-slate-700">
+                <span class="font-semibold text-slate-900">Abstract —</span> The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely.
+              </div>
+
+              <div class="my-5 py-3 px-4 bg-slate-50 border border-slate-200 rounded text-center font-serif italic text-[13px] text-slate-800">
+                Attention(Q, K, V) = softmax( (QK<sup>T</sup>) / √d<sub>k</sub> ) V
+              </div>
+
+              <div class="my-5">
+                <div class="text-[10px] font-semibold text-slate-700 mb-1.5">Table 1: Maximum path lengths, per-layer complexity and sequential operations.</div>
+                <table class="w-full text-[10px] border-collapse border border-slate-300">
+                  <thead class="bg-slate-100">
+                    <tr>
+                      <th class="border border-slate-300 px-2 py-1 text-left">Layer Type</th>
+                      <th class="border border-slate-300 px-2 py-1 text-left">Complexity per Layer</th>
+                      <th class="border border-slate-300 px-2 py-1 text-left">Sequential Ops</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="border border-slate-300 px-2 py-1">Self-Attention</td>
+                      <td class="border border-slate-300 px-2 py-1">O(n² · d)</td>
+                      <td class="border border-slate-300 px-2 py-1">O(1)</td>
+                    </tr>
+                    <tr>
+                      <td class="border border-slate-300 px-2 py-1">Recurrent</td>
+                      <td class="border border-slate-300 px-2 py-1">O(n · d²)</td>
+                      <td class="border border-slate-300 px-2 py-1">O(n)</td>
+                    </tr>
+                    <tr>
+                      <td class="border border-slate-300 px-2 py-1">Convolutional</td>
+                      <td class="border border-slate-300 px-2 py-1">O(k · n · d²)</td>
+                      <td class="border border-slate-300 px-2 py-1">O(1)</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="mt-5 p-3 border border-slate-200 rounded bg-slate-50 flex items-center justify-center gap-6 h-36">
+                <div class="w-24 h-24 rounded border border-indigo-300 bg-indigo-50 flex flex-col items-center justify-center text-[10px] font-medium text-indigo-700">
+                  <span>Encoder</span>
+                  <span class="text-[9px] text-indigo-400">N × 6 Layers</span>
+                </div>
+                <div class="text-slate-400 font-bold">⟶</div>
+                <div class="w-24 h-24 rounded border border-amber-300 bg-amber-50 flex flex-col items-center justify-center text-[10px] font-medium text-amber-700">
+                  <span>Decoder</span>
+                  <span class="text-[9px] text-amber-500">Masked Attn</span>
+                </div>
+              </div>
+              <div class="text-center text-[9.5px] text-slate-500 mt-1.5">Figure 1: The Transformer - model architecture.</div>
+            </div>
+            <div class="text-center text-[9px] text-slate-400 border-t border-slate-200 pt-2">1</div>
+          </div>
+
+          <!-- 归一化 BBox Overlay Layer -->
+          <div id="bboxLayer" class="absolute inset-0"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右栏：多格式解析结果预览 -->
+    <section class="panel w-[44%] min-w-[360px] border-l flex flex-col shrink-0">
+      <div class="h-10 border-b px-3 flex items-center justify-between shrink-0" style="border-color: var(--border-subtle);">
+        <div class="flex items-center gap-1 text-xs">
+          <button class="view-tab px-2.5 py-1 rounded bg-indigo-500/15 text-indigo-400 font-medium" data-tab="rendered">渲染预览</button>
+          <button class="view-tab px-2.5 py-1 rounded text-slate-400 hover:bg-slate-500/10" data-tab="markdown">源码 MD</button>
+          <button class="view-tab px-2.5 py-1 rounded text-slate-400 hover:bg-slate-500/10" data-tab="json">结构化 JSON</button>
+        </div>
+        <button id="btnCopyAll" class="text-xs px-2 py-1 rounded border border-slate-500/20 hover:bg-slate-500/10 text-slate-400 hover:text-indigo-400 transition">
+          复制全文
+        </button>
+      </div>
+
+      <div id="previewContainer" class="flex-1 overflow-y-auto p-4 space-y-3 select-text"></div>
+    </section>
+  </main>
+
+  <!-- 右侧配置抽屉 Settings Drawer -->
+  <div id="drawerBackdrop" class="fixed inset-0 bg-black/40 backdrop-blur-[1px] z-30 hidden"></div>
+  <aside id="settingsDrawer" class="panel fixed top-0 right-0 h-full w-[340px] border-l z-40 transform translate-x-full transition-transform duration-200 flex flex-col shadow-2xl">
+    <div class="h-12 px-4 border-b flex items-center justify-between" style="border-color: var(--border-subtle);">
+      <span class="font-semibold text-sm">解析参数配置</span>
+      <button id="btnCloseSettings" class="w-7 h-7 rounded hover:bg-slate-500/10 text-slate-400">✕</button>
+    </div>
+    <div class="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
+      <div>
+        <label class="block text-slate-400 mb-1.5 font-medium">解析档位（Tier）</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="tier-opt px-3 py-2 rounded border border-slate-500/20 text-left hover:border-indigo-400">
+            <div class="font-medium">Flash</div><div class="text-[10px] text-slate-400">极速纯文本</div>
+          </button>
+          <button class="tier-opt px-3 py-2 rounded border border-slate-500/20 text-left hover:border-indigo-400">
+            <div class="font-medium">Basic</div><div class="text-[10px] text-slate-400">轻量常规文档</div>
+          </button>
+          <button class="tier-opt px-3 py-2 rounded border border-indigo-500 bg-indigo-500/10 text-left">
+            <div class="font-medium text-indigo-400">Standard</div><div class="text-[10px] text-slate-400">推荐默认平衡</div>
+          </button>
+          <button class="tier-opt px-3 py-2 rounded border border-slate-500/20 text-left hover:border-indigo-400">
+            <div class="font-medium">Advanced</div><div class="text-[10px] text-slate-400">复杂论文/研报</div>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-slate-400 mb-1.5 font-medium">推理后端（Backend）</label>
+        <select id="backendSelect" class="w-full px-2.5 py-2 rounded border border-slate-500/25 bg-transparent focus:outline-none focus:border-indigo-500">
+          <option value="auto" class="text-slate-900">Auto（自动检测硬件）</option>
+          <option value="cuda" class="text-slate-900">CUDA（NVIDIA GPU）</option>
+          <option value="mps" class="text-slate-900">MPS（Apple Silicon）</option>
+          <option value="cpu" class="text-slate-900">CPU（无显卡兼容）</option>
+          <option value="remote_http" class="text-slate-900">Remote vLLM / HTTP Server</option>
+        </select>
+        <div id="remoteFields" class="mt-2.5 space-y-2 hidden">
+          <input type="text" placeholder="Base URL: http://192.168.1.10:30000/v1" class="w-full px-2.5 py-1.5 rounded border border-slate-500/25 bg-transparent text-xs" />
+          <input type="password" placeholder="API Key (可选)" class="w-full px-2.5 py-1.5 rounded border border-slate-500/25 bg-transparent text-xs" />
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <label class="block text-slate-400 font-medium">解析开关</label>
+        <label class="flex items-center justify-between py-1">
+          <span>开启公式识别（LaTeX）</span>
+          <input type="checkbox" checked class="accent-indigo-500" />
+        </label>
+        <label class="flex items-center justify-between py-1">
+          <span>开启表格识别（HTML）</span>
+          <input type="checkbox" checked class="accent-indigo-500" />
+        </label>
+        <label class="flex items-center justify-between py-1">
+          <span>提取内嵌图表图片</span>
+          <input type="checkbox" checked class="accent-indigo-500" />
+        </label>
+      </div>
+    </div>
+    <div class="p-3 border-t flex justify-end gap-2" style="border-color: var(--border-subtle);">
+      <button id="btnSaveSettings" class="px-4 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium">保存配置</button>
+    </div>
+  </aside>
+
+  <!-- Toast 提示 -->
+  <div id="toast" class="fixed bottom-5 right-5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs shadow-xl border border-white/10 opacity-0 pointer-events-none transition-opacity z-50"></div>
+
+  <script>
+    const tasks = [
+      { id: 't1', name: 'Attention_Is_All_You_Need.pdf', pages: 15, size: '2.2 MB', tier: 'Standard', status: 'completed', progress: 100, duration: '4.8s' },
+      { id: 't2', name: '2026_Q4_半导体行业深度研报.pdf', pages: 42, size: '8.7 MB', tier: 'Advanced', status: 'processing', progress: 64, stage: '版面分析 27/42页' },
+      { id: 't3', name: '企业采购框架协议_扫描件.pdf', pages: 8, size: '5.1 MB', tier: 'Basic', status: 'completed', progress: 100, duration: '2.1s' },
+    ];
+
+    const blocks = [
+      {
+        id: 'b1', type: 'title', label: '标题', pageIndex: 1,
+        bbox: [0.07, 0.045, 0.93, 0.135],
+        content: '# Attention Is All You Need (MinerU Demo)\n*Ashish Vaswani · Noam Shazeer · Niki Parmar · Jakob Uszkoreit*'
+      },
+      {
+        id: 'b2', type: 'text', label: '正文', pageIndex: 1,
+        bbox: [0.07, 0.15, 0.93, 0.275],
+        content: '**Abstract —** The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms.'
+      },
+      {
+        id: 'b3', type: 'formula', label: '公式', pageIndex: 1,
+        bbox: [0.07, 0.295, 0.93, 0.375],
+        content: '$$\\text{Attention}(Q, K, V) = \\text{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V$$'
+      },
+      {
+        id: 'b4', type: 'table', label: '表格', pageIndex: 1,
+        bbox: [0.07, 0.40, 0.93, 0.595],
+        content: '<table><thead><tr><th>Layer Type</th><th>Complexity per Layer</th><th>Sequential Ops</th></tr></thead><tbody><tr><td>Self-Attention</td><td>O(n² · d)</td><td>O(1)</td></tr><tr><td>Recurrent</td><td>O(n · d²)</td><td>O(n)</td></tr><tr><td>Convolutional</td><td>O(k · n · d²)</td><td>O(1)</td></tr></tbody></table>'
+      },
+      {
+        id: 'b5', type: 'figure', label: '图表', pageIndex: 1,
+        bbox: [0.07, 0.615, 0.93, 0.855],
+        content: '![Figure 1: The Transformer - model architecture](images/fig1_transformer.png)\n\n*Figure 1: The Transformer - model architecture.*'
+      }
+    ];
+
+    let activeTaskId = 't1';
+    let activeBlockId = null;
+    let currentTab = 'rendered';
+    let currentFilter = 'all';
+    let zoom = 100;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      setTimeout(() => { el.style.opacity = '0'; }, 1800);
+    }
+
+    function renderTasks() {
+      const list = document.getElementById('taskList');
+      list.innerHTML = '';
+      tasks.filter(t => currentFilter === 'all' || t.status === currentFilter).forEach(t => {
+        const isActive = t.id === activeTaskId;
+        const card = document.createElement('div');
+        card.className = `p-2.5 rounded-lg border cursor-pointer transition ${
+          isActive
+            ? 'border-indigo-500/60 bg-indigo-500/10'
+            : 'border-transparent hover:bg-slate-500/10'
+        }`;
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-medium text-xs truncate">${t.name}</div>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-400 shrink-0">${t.tier}</span>
+          </div>
+          <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+            <span>${t.pages} 页 · ${t.size}</span>
+            <span>${t.status === 'completed' ? '✓ ' + t.duration : t.progress + '%'}</span>
+          </div>
+          ${t.status === 'processing' ? `
+            <div class="mt-2 h-1 w-full bg-slate-500/20 rounded-full overflow-hidden">
+              <div class="h-full bg-indigo-500 transition-all" style="width:${t.progress}%"></div>
+            </div>
+            <div class="mt-1 text-[10px] text-indigo-400">${t.stage || '解析中...'}</div>
+          ` : ''}
+        `;
+        card.onclick = () => { activeTaskId = t.id; renderTasks(); };
+        list.appendChild(card);
+      });
+    }
+
+    function renderBBoxes() {
+      const layer = document.getElementById('bboxLayer');
+      layer.innerHTML = '';
+      blocks.forEach(b => {
+        const [x1, y1, x2, y2] = b.bbox;
+        const div = document.createElement('div');
+        div.className = `bbox ${activeBlockId === b.id ? 'active' : ''}`;
+        div.dataset.id = b.id;
+        div.dataset.type = b.type;
+        div.style.left = (x1 * 100) + '%';
+        div.style.top = (y1 * 100) + '%';
+        div.style.width = ((x2 - x1) * 100) + '%';
+        div.style.height = ((y2 - y1) * 100) + '%';
+        div.innerHTML = `<span class="bbox-label">${b.label}</span>`;
+        div.onmouseenter = () => highlightPair(b.id, false);
+        div.onmouseleave = () => clearHover();
+        div.onclick = (e) => { e.stopPropagation(); selectBlock(b.id, true); };
+        layer.appendChild(div);
+      });
+    }
+
+    function renderPreview() {
+      const container = document.getElementById('previewContainer');
+      if (currentTab === 'markdown') {
+        const fullMd = blocks.map(b => b.content).join('\n\n');
+        container.innerHTML = `<pre class="font-mono text-xs leading-relaxed whitespace-pre-wrap p-3 rounded-lg bg-slate-500/10 border border-slate-500/20">${escapeHtml(fullMd)}</pre>`;
+        return;
+      }
+      if (currentTab === 'json') {
+        container.innerHTML = `<pre class="font-mono text-[11px] leading-relaxed whitespace-pre-wrap p-3 rounded-lg bg-slate-500/10 border border-slate-500/20">${escapeHtml(JSON.stringify({ taskId: activeTaskId, pageCount: 1, blocks }, null, 2))}</pre>`;
+        return;
+      }
+      container.innerHTML = '';
+      blocks.forEach(b => {
+        const card = document.createElement('div');
+        card.id = 'block-card-' + b.id;
+        card.dataset.id = b.id;
+        card.className = `group relative p-3.5 rounded-lg border transition cursor-pointer ${
+          activeBlockId === b.id
+            ? 'border-indigo-500 bg-indigo-500/10 ring-1 ring-indigo-500/40'
+            : 'border-slate-500/20 hover:border-indigo-400/60 bg-slate-500/[0.03]'
+        }`;
+        let bodyHtml = '';
+        if (b.type === 'title') {
+          bodyHtml = `<div class="text-base font-bold">Attention Is All You Need (MinerU Demo)</div><div class="text-xs text-slate-400 mt-1">Ashish Vaswani · Noam Shazeer · Niki Parmar · Jakob Uszkoreit</div>`;
+        } else if (b.type === 'formula') {
+          bodyHtml = `<div class="font-mono text-xs text-purple-400 bg-purple-500/10 px-3 py-2.5 rounded border border-purple-500/20 overflow-x-auto">${escapeHtml(b.content)}</div>`;
+        } else if (b.type === 'table') {
+          bodyHtml = `<div class="overflow-x-auto text-xs [&_table]:w-full [&_th]:text-left [&_th]:p-1.5 [&_td]:p-1.5 [&_th]:border [&_td]:border [&_th]:border-slate-500/25 [&_td]:border-slate-500/25 [&_thead]:bg-slate-500/10">${b.content}</div>`;
+        } else if (b.type === 'figure') {
+          bodyHtml = `<div class="p-3 rounded border border-amber-500/30 bg-amber-500/10 text-amber-400 text-xs">🖼 已提取图片：<code>images/fig1_transformer.png</code><div class="text-slate-400 mt-1">Figure 1: The Transformer - model architecture.</div></div>`;
+        } else {
+          bodyHtml = `<p class="text-xs leading-relaxed text-slate-300 dark:text-slate-300">${b.content}</p>`;
+        }
+        card.innerHTML = `
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-400">${b.label} · P${b.pageIndex}</span>
+            <button class="copy-block-btn opacity-0 group-hover:opacity-100 text-[11px] px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500 hover:text-white transition">复制片段</button>
+          </div>
+          ${bodyHtml}
+        `;
+        card.onmouseenter = () => highlightPair(b.id, false);
+        card.onmouseleave = () => clearHover();
+        card.onclick = () => selectBlock(b.id, false);
+        card.querySelector('.copy-block-btn').onclick = (e) => {
+          e.stopPropagation();
+          navigator.clipboard?.writeText(b.content);
+          showToast(`已复制 [${b.label}] 片段`);
+        };
+        container.appendChild(card);
+      });
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    function highlightPair(id) {
+      document.querySelectorAll('.bbox').forEach(el => {
+        el.classList.toggle('active', el.dataset.id === id || el.dataset.id === activeBlockId);
+      });
+      document.querySelectorAll('[id^="block-card-"]').forEach(el => {
+        if (el.dataset.id === id) el.classList.add('border-indigo-400');
+      });
+    }
+
+    function clearHover() {
+      document.querySelectorAll('.bbox').forEach(el => {
+        el.classList.toggle('active', el.dataset.id === activeBlockId);
+      });
+    }
+
+    function selectBlock(id, scrollPreview) {
+      activeBlockId = id;
+      renderBBoxes();
+      if (currentTab === 'rendered') {
+        renderPreview();
+        if (scrollPreview) {
+          const target = document.getElementById('block-card-' + id);
+          target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    }
+
+    // 事件绑定
+    document.getElementById('toggleBBox').onchange = (e) => {
+      document.getElementById('pageStage').classList.toggle('bboxes-hidden', !e.target.checked);
+    };
+    document.getElementById('zoomIn').onclick = () => {
+      zoom = Math.min(160, zoom + 10);
+      document.getElementById('zoomLabel').textContent = zoom + '%';
+      document.getElementById('pageStage').style.transform = `scale(${zoom / 100})`;
+    };
+    document.getElementById('zoomOut').onclick = () => {
+      zoom = Math.max(60, zoom - 10);
+      document.getElementById('zoomLabel').textContent = zoom + '%';
+      document.getElementById('pageStage').style.transform = `scale(${zoom / 100})`;
+    };
+    document.querySelectorAll('.view-tab').forEach(btn => {
+      btn.onclick = () => {
+        currentTab = btn.dataset.tab;
+        document.querySelectorAll('.view-tab').forEach(b => {
+          b.className = b.dataset.tab === currentTab
+            ? 'view-tab px-2.5 py-1 rounded bg-indigo-500/15 text-indigo-400 font-medium'
+            : 'view-tab px-2.5 py-1 rounded text-slate-400 hover:bg-slate-500/10';
+        });
+        renderPreview();
+      };
+    });
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.onclick = () => {
+        currentFilter = btn.dataset.filter;
+        document.querySelectorAll('.filter-btn').forEach(b => {
+          b.className = b.dataset.filter === currentFilter
+            ? 'filter-btn px-2 py-1 rounded bg-indigo-500/15 text-indigo-400 font-medium'
+            : 'filter-btn px-2 py-1 rounded hover:bg-slate-500/10';
+        });
+        renderTasks();
+      };
+    });
+    document.getElementById('btnToggleTheme').onclick = () => {
+      document.documentElement.classList.toggle('dark');
+    };
+    document.getElementById('btnCopyAll').onclick = () => {
+      navigator.clipboard?.writeText(blocks.map(b => b.content).join('\n\n'));
+      showToast('已复制完整 Markdown');
+    };
+    document.getElementById('btnExport').onclick = () => showToast('已触发导出 Markdown（原型演示）');
+
+    // 模拟导入文档
+    document.getElementById('dropzone').onclick = () => {
+      const id = 't_' + Date.now();
+      const newTask = { id, name: `新导入论文_${tasks.length + 1}.pdf`, pages: 12, size: '3.4 MB', tier: 'Standard', status: 'processing', progress: 10, stage: '初始化 MinerU...' };
+      tasks.unshift(newTask);
+      activeTaskId = id;
+      renderTasks();
+      showToast('已加入解析队列');
+      const timer = setInterval(() => {
+        newTask.progress += 30;
+        if (newTask.progress >= 100) {
+          newTask.progress = 100;
+          newTask.status = 'completed';
+          newTask.duration = '3.2s';
+          clearInterval(timer);
+          showToast(`解析完成：${newTask.name}`);
+        } else {
+          newTask.stage = `版面分析与公式识别 ${newTask.progress}%`;
+        }
+        renderTasks();
+      }, 650);
+    };
+
+    // 配置抽屉
+    const drawer = document.getElementById('settingsDrawer');
+    const backdrop = document.getElementById('drawerBackdrop');
+    const openDrawer = () => { drawer.classList.remove('translate-x-full'); backdrop.classList.remove('hidden'); };
+    const closeDrawer = () => { drawer.classList.add('translate-x-full'); backdrop.classList.add('hidden'); };
+    document.getElementById('btnOpenSettings').onclick = openDrawer;
+    document.getElementById('btnCloseSettings').onclick = closeDrawer;
+    backdrop.onclick = closeDrawer;
+    document.getElementById('btnSaveSettings').onclick = () => { closeDrawer(); showToast('解析配置已保存'); };
+    document.getElementById('backendSelect').onchange = (e) => {
+      document.getElementById('remoteFields').classList.toggle('hidden', e.target.value !== 'remote_http');
+    };
+
+    renderTasks();
+    renderBBoxes();
+    renderPreview();
+  </script>
+</body>
+</html>
