@@ -257,12 +257,24 @@ export function SettingsDrawer() {
   }, [config, isOpen, storeActiveTab, fetchSidecarMeta]);
 
   useEffect(() => {
-    if (!isOpen || !modelsStatus?.downloading) return;
-    const timer = window.setInterval(() => {
-      void fetchSidecarMeta();
-    }, 2000);
+    if (!isOpen || !apiClient || !modelsStatus?.downloading) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await apiClient.getModelsStatus();
+        setModelsStatus(next);
+        if (!next.downloading) {
+          if (next.downloadError) {
+            showToast('模型下载失败，请查看错误详情');
+          } else if (next.downloadMessage) {
+            showToast(next.downloadMessage);
+          }
+        }
+      } catch {
+        // Ignore transient poll error
+      }
+    }, 1200);
     return () => window.clearInterval(timer);
-  }, [isOpen, modelsStatus?.downloading, fetchSidecarMeta]);
+  }, [isOpen, apiClient, modelsStatus?.downloading, showToast]);
 
   const handleDownloadModels = async (tier: 'basic' | 'standard') => {
     if (!apiClient) {
@@ -729,25 +741,69 @@ export function SettingsDrawer() {
                                   <span>{repo.sizeMb} MB</span>
                                 </span>
                               ) : (
-                                <span className="shrink-0 text-[11px] px-2 py-0.5 rounded bg-gray-200/80 dark:bg-white/10 text-gray-500 dark:text-gray-400">
-                                  未下载
+                                <span className="shrink-0 text-[11px] font-mono px-2 py-0.5 rounded bg-gray-200/80 dark:bg-white/10 text-gray-500 dark:text-gray-400">
+                                  {modelsStatus.downloading && repo.sizeMb > 0
+                                    ? `下载中 (${repo.sizeMb} MB)`
+                                    : '未下载'}
                                 </span>
                               )}
                             </div>
                           ))}
                         </div>
 
-                        {modelsStatus.downloading && (
-                          <div className="p-2.5 rounded-lg bg-brand-500/10 border border-brand-500/20 text-xs text-brand-600 dark:text-brand-400 flex items-center gap-2">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                            <span className="truncate">
-                              {modelsStatus.downloadMessage || '模型下载中...'}
+                        {/* Overall readiness summary & real-time progress bar */}
+                        {modelsStatus.downloading ? (
+                          <div className="p-3 rounded-lg bg-brand-500/10 border border-brand-500/20 space-y-2">
+                            <div className="flex items-center justify-between gap-2 text-xs text-brand-600 dark:text-brand-400">
+                              <span className="flex items-center gap-1.5 min-w-0">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                <span className="truncate">
+                                  {modelsStatus.downloadMessage || '正在下载本地模型权重...'}
+                                </span>
+                              </span>
+                              <span className="font-mono text-[11px] shrink-0">
+                                {modelsStatus.downloadProgress ?? 0}% ·{' '}
+                                {modelsStatus.downloadedMb ?? 0} MB
+                              </span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-brand-500/15 overflow-hidden">
+                              <div
+                                className="h-full bg-brand-500 transition-all duration-300"
+                                style={{
+                                  width: `${Math.max(4, modelsStatus.downloadProgress ?? 0)}%`,
+                                }}
+                              />
+                            </div>
+                            {(modelsStatus.downloadLogs?.length ?? 0) > 0 && (
+                              <div className="max-h-24 overflow-y-auto rounded-md bg-gray-950 text-gray-200 p-2 font-mono text-[10.5px] leading-relaxed border border-gray-800">
+                                {modelsStatus.downloadLogs!.slice(-12).map((line, i) => (
+                                  <div
+                                    key={`${i}-${line.slice(0, 10)}`}
+                                    className="break-all"
+                                  >
+                                    {line}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : modelsStatus.allRequiredReady && !modelsStatus.downloadError ? (
+                          <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                              <span>
+                                {modelsStatus.downloadMessage ||
+                                  '本地 Standard 模型权重已准备就绪，可直接离线解析'}
+                              </span>
+                            </span>
+                            <span className="font-mono text-[11px] shrink-0">
+                              {modelsStatus.downloadedMb ?? 0} MB
                             </span>
                           </div>
-                        )}
+                        ) : null}
 
                         {modelsStatus.downloadError && (
-                          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-500 break-words">
+                          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-500 break-words whitespace-pre-wrap">
                             {modelsStatus.downloadError}
                           </div>
                         )}

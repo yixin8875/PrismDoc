@@ -150,8 +150,12 @@ export interface ModelsStatusResponse {
   smallBackend: string;
   vlmEngine: string;
   downloading: boolean;
+  downloadProgress?: number;
+  downloadedMb?: number;
   downloadMessage?: string;
   downloadError?: string;
+  downloadLogs?: string[];
+  allRequiredReady?: boolean;
   repos: ModelRepoStatus[];
 }
 

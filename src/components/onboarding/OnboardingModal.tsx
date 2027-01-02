@@ -22,7 +22,11 @@ import {
   pickDirectory,
 } from '@/services/tauri';
 import { useAppStore } from '@/store/useAppStore';
-import type { ParseConfig, RuntimeStatus } from '@/types/types';
+import type {
+  ModelsStatusResponse,
+  ParseConfig,
+  RuntimeStatus,
+} from '@/types/types';
 import { PrismDocLogo } from '../layout/PrismDocLogo';
 
 const ONBOARDED_KEY = 'prismdoc-onboarded-v1';
@@ -58,8 +62,16 @@ export function OnboardingModal() {
   const [apiToken, setApiToken] = useState('');
   const [savingEngine, setSavingEngine] = useState(false);
   const [downloadingModels, setDownloadingModels] = useState(false);
+  const [modelSource, setModelSource] = useState<'modelscope' | 'huggingface'>(
+    'modelscope',
+  );
+  const [modelsStatus, setModelsStatus] = useState<ModelsStatusResponse | null>(
+    null,
+  );
+  const wasDownloadingRef = useRef(false);
 
   const logEndRef = useRef<HTMLDivElement>(null);
+  const modelLogEndRef = useRef<HTMLDivElement>(null);
 
   const isSidecarReady = sidecarInfo.status === 'ready' && Boolean(apiClient);
 
@@ -127,6 +139,56 @@ export function OnboardingModal() {
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [logs]);
+
+  useEffect(() => {
+    modelLogEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [modelsStatus?.downloadLogs]);
+
+  // Fetch model weights status whenever Step 2 + local engine is active
+  useEffect(() => {
+    if (!isOpen || !apiClient || step !== 2) return;
+    let cancelled = false;
+    const loadModels = async () => {
+      try {
+        const st = await apiClient.getModelsStatus();
+        if (!cancelled) {
+          setModelsStatus(st);
+        }
+      } catch {
+        // Ignore if sidecar restarting
+      }
+    };
+    void loadModels();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, apiClient, step, engineChoice]);
+
+  // Poll model download progress every 1.2s while downloading
+  useEffect(() => {
+    if (!isOpen || !apiClient || !modelsStatus?.downloading) return;
+    wasDownloadingRef.current = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await apiClient.getModelsStatus();
+        setModelsStatus(next);
+        if (!next.downloading && wasDownloadingRef.current) {
+          wasDownloadingRef.current = false;
+          if (next.downloadError) {
+            setErrorMsg(next.downloadError);
+            showToast('模型下载失败，请查看错误提示');
+          } else {
+            showToast(
+              next.downloadMessage || '本地模型权重已准备就绪，可以开始离线解析！',
+            );
+          }
+        }
+      } catch {
+        // Ignore transient poll error
+      }
+    }, 1200);
+    return () => window.clearInterval(timer);
+  }, [isOpen, apiClient, modelsStatus?.downloading, showToast]);
 
   if (!isOpen) return null;
 
@@ -243,9 +305,14 @@ export function OnboardingModal() {
   const handleTriggerLocalModels = async () => {
     if (!apiClient) return;
     setDownloadingModels(true);
+    setErrorMsg(null);
     try {
-      await apiClient.downloadModels('standard', 'modelscope');
-      showToast('已开始后台下载 Standard 模型权重（ModelScope 加速）');
+      const next = await apiClient.downloadModels('standard', modelSource);
+      wasDownloadingRef.current = true;
+      setModelsStatus(next);
+      showToast(
+        `已开始从 ${modelSource === 'modelscope' ? 'ModelScope' : 'HuggingFace'} 下载 Standard 模型权重`,
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -704,23 +771,149 @@ export function OnboardingModal() {
                       </button>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <span className="text-[11px] text-gray-500 dark:text-gray-400">
-                        首次离线解析前，建议先下载 Standard 档位模型权重：
-                      </span>
-                      <button
-                        type="button"
-                        disabled={downloadingModels}
-                        onClick={() => void handleTriggerLocalModels()}
-                        className="px-2.5 py-1.5 rounded-lg bg-brand-500/15 hover:bg-brand-500 hover:text-white text-brand-600 dark:text-brand-400 text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition"
-                      >
-                        {downloadingModels ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <CloudDownload className="w-3 h-3" />
+                    <div className="space-y-3 pt-1">
+                      {/* Per-repo readiness list */}
+                      {modelsStatus && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-gray-700 dark:text-gray-300">
+                              本地模型权重状态
+                            </span>
+                            {modelsStatus.allRequiredReady ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>已全部准备就绪（{modelsStatus.downloadedMb ?? 0} MB）</span>
+                              </span>
+                            ) : modelsStatus.downloading ? (
+                              <span className="inline-flex items-center gap-1 text-brand-600 dark:text-brand-400 font-medium">
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <span>
+                                  正在下载 · {modelsStatus.downloadProgress ?? 0}%（已下{' '}
+                                  {modelsStatus.downloadedMb ?? 0} MB）
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-amber-600 dark:text-amber-400">
+                                尚未下载模型权重（首次离线解析前需下载）
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            {modelsStatus.repos.slice(0, 2).map((repo) => (
+                              <div
+                                key={repo.name}
+                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-black/25 border border-gray-200/70 dark:border-surface-border text-[11px]"
+                              >
+                                <span className="font-mono text-gray-700 dark:text-gray-300 truncate">
+                                  {repo.name}
+                                </span>
+                                {repo.installed ? (
+                                  <span className="shrink-0 inline-flex items-center gap-1 font-mono text-emerald-600 dark:text-emerald-400">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>已就绪 ({repo.sizeMb} MB)</span>
+                                  </span>
+                                ) : (
+                                  <span className="shrink-0 font-mono text-gray-400">
+                                    {modelsStatus.downloading && repo.sizeMb > 0
+                                      ? `下载中 (${repo.sizeMb} MB)`
+                                      : '未下载'}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Real-time progress bar & terminal logs */}
+                      {modelsStatus &&
+                        (modelsStatus.downloading ||
+                          modelsStatus.downloadError ||
+                          (modelsStatus.downloadMessage &&
+                            (modelsStatus.downloadLogs?.length ?? 0) > 0)) && (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-gray-700 dark:text-gray-200 truncate pr-2">
+                                {modelsStatus.downloadMessage ||
+                                  (modelsStatus.downloading
+                                    ? '正在拉取模型权重...'
+                                    : '下载任务状态')}
+                              </span>
+                              <span className="font-mono text-gray-500 shrink-0">
+                                {modelsStatus.downloadProgress ?? 0}% ·{' '}
+                                {modelsStatus.downloadedMb ?? 0} MB
+                              </span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-gray-200 dark:bg-white/10 overflow-hidden">
+                              <div
+                                className={`h-full transition-all duration-300 ${
+                                  modelsStatus.downloadError
+                                    ? 'bg-rose-500'
+                                    : modelsStatus.allRequiredReady &&
+                                        !modelsStatus.downloading
+                                      ? 'bg-emerald-500'
+                                      : 'bg-brand-500'
+                                }`}
+                                style={{
+                                  width: `${Math.max(4, modelsStatus.downloadProgress ?? 0)}%`,
+                                }}
+                              />
+                            </div>
+                            {(modelsStatus.downloadLogs?.length ?? 0) > 0 && (
+                              <div className="h-24 overflow-y-auto rounded-lg bg-gray-950 text-gray-200 p-2.5 font-mono text-[10.5px] leading-relaxed border border-gray-800">
+                                {modelsStatus.downloadLogs!.map((line, i) => (
+                                  <div
+                                    key={`${i}-${line.slice(0, 10)}`}
+                                    className="break-all"
+                                  >
+                                    {line}
+                                  </div>
+                                ))}
+                                <div ref={modelLogEndRef} />
+                              </div>
+                            )}
+                          </div>
                         )}
-                        <span>下载模型 (ModelScope)</span>
-                      </button>
+
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <select
+                          disabled={
+                            downloadingModels || Boolean(modelsStatus?.downloading)
+                          }
+                          value={modelSource}
+                          onChange={(e) =>
+                            setModelSource(
+                              e.target.value as 'modelscope' | 'huggingface',
+                            )
+                          }
+                          className="rounded-lg bg-white dark:bg-black/30 border border-gray-200 dark:border-surface-border px-2 py-1.5 text-[11px] text-gray-700 dark:text-gray-200"
+                        >
+                          <option value="modelscope">ModelScope (国内快)</option>
+                          <option value="huggingface">HuggingFace</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={
+                            downloadingModels || Boolean(modelsStatus?.downloading)
+                          }
+                          onClick={() => void handleTriggerLocalModels()}
+                          className="flex-1 px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 transition"
+                        >
+                          {downloadingModels || modelsStatus?.downloading ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <CloudDownload className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {modelsStatus?.downloading
+                              ? `正在下载模型 (${modelsStatus.downloadProgress ?? 0}%)...`
+                              : modelsStatus?.allRequiredReady
+                                ? '校验 / 重新下载 Standard 模型'
+                                : '一键下载 Standard 本地模型'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

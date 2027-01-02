@@ -68,11 +68,11 @@ jobs:
           tagName: v__VERSION__
           releaseName: 'PrismDoc v__VERSION__'
           releaseBody: |
-            ## PrismDoc v1.0.1 — 本地 MinerU 安装与多镜像自动回退修复
+            ## PrismDoc v1.0.2 — 本地模型下载实时进度条与状态可视化
 
-            - **国内 PyPI 多镜像自动回退**：修复部分网络下清华 TUNA 源返回 `403 Forbidden` 导致 `mineru` 安装失败的问题；现优先使用 **阿里云镜像 → 腾讯云镜像 → 清华镜像 → 官方 PyPI** 自动顺序切换重试
-            - **严格安装校验（杜绝假成功）**：安装本地 MinerU 引擎后强制执行 `import mineru` 校验；任一环节失败均明确红色报错并停留在引导页，不再错误提示“环境已就绪”
-            - **模型下载路径与落地校验**：Sidecar 与模型管理器同步透传 `MINERU_MODEL_BASE_DIR`，并在 `mineru-kit models download` 返回后复核模型目录文件是否真实存在
+            - **实时进度条与已下体积（MB）**：后端流式解析 `mineru-kit` 回车进度（`\r`）与模型目录实时增量体积，进度条、百分比与已下载 MB 每 1.2 秒实时刷新
+            - **向导与设置中心双向同步展示**：在新手引导第 2 步与「设置 → 模型与目录」中同步展示逐仓库状态（`已就绪 / 下载中 / 未下载`）、实时下载终端日志窗口，以及下载完成后的绿色「已准备就绪」明确提示
+            - **ModelScope / HuggingFace 一键切换**：向导第 2 步与设置中心均支持自由选择国内 ModelScope 加速或 HuggingFace 下载源
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

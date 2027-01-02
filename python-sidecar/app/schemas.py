@@ -226,8 +226,12 @@ class ModelsStatusResponse(BaseModel):
     small_backend: str = Field(alias="smallBackend")
     vlm_engine: str = Field(alias="vlmEngine")
     downloading: bool = False
+    download_progress: int = Field(default=0, alias="downloadProgress")
+    downloaded_mb: float = Field(default=0.0, alias="downloadedMb")
     download_message: Optional[str] = Field(default=None, alias="downloadMessage")
     download_error: Optional[str] = Field(default=None, alias="downloadError")
+    download_logs: list[str] = Field(default_factory=list, alias="downloadLogs")
+    all_required_ready: bool = Field(default=False, alias="allRequiredReady")
     repos: list[ModelRepoStatus]
 
     model_config = {"populate_by_name": True}
