@@ -52,6 +52,13 @@ class TestRealMinerUAdapter(unittest.TestCase):
         cmd_rem, _ = adapter.build_command(pdf, out, cfg_remote)
         self.assertEqual(cmd_rem[cmd_rem.index("--remote-url") + 1], "http://192.168.1.10:8000")
         self.assertEqual(cmd_rem[cmd_rem.index("--api-key") + 1], "sk-secret")
+        self.assertIn("-p", cmd_rem)
+
+        # Image files (.png) must NOT pass -p page range (MinerU 4.5 rejects -p on images)
+        png = Path("crop_p20.png")
+        cmd_png, _ = adapter.build_command(png, out, cfg_flash)
+        self.assertNotIn("-p", cmd_png)
+        self.assertEqual(cmd_png[cmd_png.index("--ocr-mode") + 1], "auto")
 
     def test_normalize_bbox_modes(self) -> None:
         b_px = normalize_bbox([59.5, 84.2, 535.5, 421.0], 595.0, 842.0, "pixel")

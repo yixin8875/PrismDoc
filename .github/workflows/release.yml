@@ -68,11 +68,11 @@ jobs:
           tagName: v__VERSION__
           releaseName: 'PrismDoc v__VERSION__'
           releaseBody: |
-            ## PrismDoc v1.0.3 — 修复局部重识与异步路由 `asyncio` 缺失问题
+            ## PrismDoc v1.0.4 — 修复本地 MinerU 局部框选重识与图片解析 `-p` 参数报错
 
-            - **关键修复**：补齐 `python-sidecar/app/main.py` 顶部缺失的 `import asyncio`，彻底修复**局部框选重识**、跨文档检索、AI 伴读/翻译、知识库推送、Webhook 测试与连通性检测等全部异步路由报错 `name 'asyncio' is not defined` 的问题
-            - **UI 细节优化**：底部 Toast 对失败/错误类提示改用红色警示图标（不再显示绿色对勾）
-            - **回归保障**：新增 FastAPI `TestClient` 路由级自动化集成测试覆盖异步端点
+            - **关键修复**：仅对 `.pdf` 文件向 `mineru-kit parse` 传递 `-p all` 页码参数，彻底修复局部框选重识（`.png` 裁剪图）与直接导入 PNG/JPG 图片时报错 `Page range is only supported for PDF files; 'png' uses full-document parsing` 的问题
+            - **局部重识档位优化**：在 `flash` 档位下使用本地 MinerU 进行局部框选重识时，自动升级为 `standard` + `--ocr-mode auto`，确保纯图选区可准确 OCR
+            - **错误提示优化**：清洗 MinerU 日志中的 ANSI 转义乱码（`[m`），并让底部 Toast 支持多行自动换行显示完整报错信息
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

@@ -133,7 +133,10 @@ def _fallback_local_mineru_crop(crop_png: Path, config: ParseConfig) -> tuple[st
         )
     with tempfile.TemporaryDirectory(prefix="prismdoc_reocr_") as td:
         tmp_out = Path(td)
-        crop_cfg = config.model_copy(update={"backend": "auto"})
+        effective_tier = "standard" if config.tier == "flash" else config.tier
+        crop_cfg = config.model_copy(
+            update={"backend": "auto", "tier": effective_tier, "extract_images": True}
+        )
         adapter = create_default_adapter()
         sub_doc = adapter.parse(
             task_id="reocr_tmp",

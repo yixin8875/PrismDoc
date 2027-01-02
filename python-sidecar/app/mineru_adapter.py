@@ -70,7 +70,8 @@ def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
 
 
 def classify_mineru_error(stderr_text: str, returncode: int) -> MinerUError:
-    low = stderr_text.lower()
+    cleaned = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", stderr_text or "")
+    low = cleaned.lower()
     if any(
         k in low
         for k in (
@@ -119,7 +120,7 @@ def classify_mineru_error(stderr_text: str, returncode: int) -> MinerUError:
             "无法连接远程 MinerU API / HTTP 服务：请检查「解析配置」中的 Base URL、API Token 与网络状态。",
         )
 
-    tail = "\n".join(stderr_text.strip().splitlines()[-6:]) if stderr_text.strip() else ""
+    tail = "\n".join(cleaned.strip().splitlines()[-6:]) if cleaned.strip() else ""
     detail = f"MinerU 解析进程异常退出 (code={returncode})"
     if tail:
         detail = f"{detail}: {tail}"
@@ -711,6 +712,7 @@ class RealMinerUAdapter(BaseMinerUAdapter):
         else:
             cmd = [sys.executable, "-m", "mineru_kit.cli", "parse"]
 
+        is_pdf = file_path.suffix.lower() == ".pdf"
         cmd.extend(
             [
                 str(file_path),
@@ -720,10 +722,11 @@ class RealMinerUAdapter(BaseMinerUAdapter):
                 "zip",
                 "--tier",
                 config.tier,
-                "-p",
-                "all",
             ]
         )
+        # MinerU 4.5 only accepts -p/--page-range for PDF files (non-PDF images reject -p)
+        if is_pdf:
+            cmd.extend(["-p", "all"])
 
         env = os.environ.copy()
         if config.model_dir:
@@ -743,7 +746,7 @@ class RealMinerUAdapter(BaseMinerUAdapter):
             if config.remote_api_key:
                 cmd.extend(["--api-key", config.remote_api_key.strip()])
 
-        if config.tier == "flash":
+        if config.tier == "flash" and is_pdf:
             cmd.extend(["--ocr-mode", "txt"])
         else:
             cmd.extend(["--ocr-mode", "auto"])
@@ -881,9 +884,11 @@ class RealMinerUAdapter(BaseMinerUAdapter):
         except Exception:
             pass
 
-        # Use chunker whenever calling remote_http OR when a specific page_range is requested
-        use_chunker = config.backend == "remote_http" or bool(
-            page_range and page_range.strip().lower() not in ("", "all", "*")
+        # Use chunker only for PDF files when calling remote_http OR when a specific page_range is requested
+        is_pdf = file_path.suffix.lower() == ".pdf"
+        use_chunker = is_pdf and (
+            config.backend == "remote_http"
+            or bool(page_range and page_range.strip().lower() not in ("", "all", "*"))
         )
         if use_chunker:
             max_pages = (
