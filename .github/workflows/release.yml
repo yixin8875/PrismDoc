@@ -55,10 +55,8 @@ jobs:
           releaseBody: |
             ## PrismDoc Release
 
-            - **新手向导支持自定义环境与模型存放路径**：默认 C 盘（`~/.prismdoc/.venv` 与 `~/.mineru/models`），支持一键浏览改存至 D/E 盘并持久化生效
-            - **局部框选重识（Region Re-OCR）**：在原图 PDF 上鼠标拉框即可对复杂公式、跨页表格或段落单独调用多模态视觉模型（或离线本地 MinerU）高精度重识并精准替换
-            - **章节大纲目录树（TOC）与页面缩略图导览**：中栏画布新增可折叠目录树与轻量 JPEG 缩略图条，百页论文/电子书秒级定位
-            - **自定义 Prompt 模板库 & 自动化后处理流水线**：内置「论文精读卡」「财报关键指标表」「合同风险点审查」并支持自定义模板，联动目录监听实现解析完成后自动抽取与自动导出 Word / Obsidian 归档
+            - **修复 Windows 补装/重验虚拟环境 `os error 32` 文件占用冲突**：在运行向导点击「重新验证 / 补装环境」或改盘补装本地 MinerU 引擎时，自动先停止正在运行的本地 Sidecar 释放 `python.exe` 句柄，并智能复用已就绪的 Python 3.12 虚拟环境跳过重复覆盖
+            - **包含 `v0.4.0` 全部新能力**：自定义盘符环境与模型路径、局部框选重识（Region Re-OCR）、大纲目录树（TOC）与页面缩略图导览、自定义 Prompt 模板库与自动化后处理流水线
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

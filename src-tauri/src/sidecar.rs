@@ -829,31 +829,58 @@ pub fn bootstrap_python_env(
         }
     };
 
-    // Step 2: Create Python 3.12 isolated venv at ~/.prismdoc/.venv
+    // Step 2: Stop running Sidecar first so Windows releases python.exe & DLL locks,
+    // and reuse an already-healthy venv instead of overwriting python.exe (prevents os error 32).
+    emit_bootstrap(
+        app,
+        "准备 Python 3.12 虚拟环境",
+        30,
+        "正在暂停本地 Sidecar 服务以释放文件占用...",
+        false,
+        None,
+    );
+    manager.stop();
+    thread::sleep(Duration::from_millis(400));
+
     let venv_dir = managed_venv_dir();
     if let Some(parent) = venv_dir.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    emit_bootstrap(
-        app,
-        "创建 Python 3.12 虚拟环境",
-        35,
-        format!("正在使用 uv 创建独立 Python 3.12 环境: {}", venv_dir.display()),
-        false,
-        None,
-    );
-
-    let mut venv_cmd = Command::new(&uv_bin);
-    venv_cmd
-        .args(["venv", "--python", "3.12", "--seed", "--allow-existing"])
-        .arg(&venv_dir);
-    if let Err(e) = run_streaming_command(app, "创建 Python 3.12 虚拟环境", 45, venv_cmd) {
-        let msg = format!("创建 Python 3.12 虚拟环境失败: {}", e);
-        emit_bootstrap(app, "创建 Python 3.12 虚拟环境", 45, &msg, true, Some(msg.clone()));
-        return Err(msg);
-    }
 
     let venv_python = venv_python_in(&venv_dir);
+    if venv_python.is_file() && probe_command_ok(&venv_python, &["--version"]) {
+        emit_bootstrap(
+            app,
+            "复用已有 Python 虚拟环境",
+            45,
+            format!(
+                "检测到已有可用的 Python 虚拟环境 ({})，跳过重建，直接校验与补装依赖...",
+                venv_dir.display()
+            ),
+            false,
+            None,
+        );
+    } else {
+        emit_bootstrap(
+            app,
+            "创建 Python 3.12 虚拟环境",
+            35,
+            format!("正在使用 uv 创建独立 Python 3.12 环境: {}", venv_dir.display()),
+            false,
+            None,
+        );
+
+        let mut venv_cmd = Command::new(&uv_bin);
+        venv_cmd
+            .args(["venv", "--python", "3.12", "--seed", "--allow-existing"])
+            .arg(&venv_dir);
+        if let Err(e) = run_streaming_command(app, "创建 Python 3.12 虚拟环境", 45, venv_cmd) {
+            let msg = format!("创建 Python 3.12 虚拟环境失败: {}", e);
+            emit_bootstrap(app, "创建 Python 3.12 虚拟环境", 45, &msg, true, Some(msg.clone()));
+            return Err(msg);
+        }
+    }
+
     if !venv_python.is_file() {
         let msg = format!("虚拟环境创建后未找到 Python: {}", venv_python.display());
         emit_bootstrap(app, "创建 Python 3.12 虚拟环境", 48, &msg, true, Some(msg.clone()));
