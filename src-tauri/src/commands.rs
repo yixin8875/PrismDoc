@@ -4,7 +4,7 @@ use crate::sidecar::{
 };
 use std::path::Path;
 use std::process::Command;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
@@ -21,8 +21,9 @@ pub async fn restart_sidecar(state: State<'_, SidecarManager>) -> Result<Sidecar
 }
 
 #[tauri::command]
-pub async fn get_runtime_status() -> Result<RuntimeStatus, String> {
-    tauri::async_runtime::spawn_blocking(inspect_runtime_status)
+pub async fn get_runtime_status(app: AppHandle) -> Result<RuntimeStatus, String> {
+    let resource_dir = app.path().resource_dir().ok();
+    tauri::async_runtime::spawn_blocking(move || inspect_runtime_status(resource_dir.as_deref()))
         .await
         .map_err(|e| format!("检测运行环境失败: {}", e))
 }

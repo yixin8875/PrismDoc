@@ -3,9 +3,10 @@ import {
   FileText,
   Moon,
   PanelLeft,
-  SlidersHorizontal,
+  Settings,
   Sun,
 } from 'lucide-react';
+import { APP_VERSION } from '@/services/updater';
 import { useAppStore } from '@/store/useAppStore';
 import { PrismDocLogo } from './PrismDocLogo';
 
@@ -21,8 +22,11 @@ export function TopBar() {
     toggleTheme,
     sidebarCollapsed,
     setSidebarCollapsed,
+    sidecarInfo,
     health,
+    config,
     setSettingsOpen,
+    setOnboardingOpen,
     activeTaskId,
     tasks,
     updateAvailableVersion,
@@ -33,8 +37,23 @@ export function TopBar() {
 
   const activeTask = tasks.find((t) => t.id === activeTaskId);
 
-  const versionTag =
-    health?.mode === 'real' ? `v${health.mineruVersion}` : 'Mock';
+  const engineBadge =
+    sidecarInfo.status === 'starting'
+      ? `v${APP_VERSION}`
+      : sidecarInfo.status === 'needs_setup' || sidecarInfo.status === 'error'
+        ? '需配置'
+        : config?.backend === 'mineru_api'
+          ? 'Cloud API'
+          : config?.backend === 'remote_http'
+            ? 'Remote API'
+            : health?.mode === 'real'
+              ? `MinerU ${health.mineruVersion}`
+              : '未配置引擎';
+
+  const needsSetupBadge =
+    sidecarInfo.status === 'needs_setup' ||
+    sidecarInfo.status === 'error' ||
+    engineBadge === '未配置引擎';
 
   const statusMeta = !activeTask
     ? '拖入文档开始解析'
@@ -68,9 +87,20 @@ export function TopBar() {
           <span className="font-semibold text-sm tracking-tight text-gray-900 dark:text-white">
             PrismDoc
           </span>
-          <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400 border border-gray-200/80 dark:border-white/10">
-            {versionTag}
-          </span>
+          <button
+            type="button"
+            onClick={() =>
+              needsSetupBadge ? setOnboardingOpen(true) : setSettingsOpen(true)
+            }
+            className={`text-[11px] font-medium px-1.5 py-0.5 rounded border transition ${
+              needsSetupBadge
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/25'
+                : 'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-300 border-gray-200/80 dark:border-white/10 hover:border-gray-300 dark:hover:border-white/20'
+            }`}
+            title={needsSetupBadge ? '点击打开新手引导完成配置' : '点击打开设置'}
+          >
+            {engineBadge}
+          </button>
         </div>
       </div>
 
@@ -121,8 +151,8 @@ export function TopBar() {
           onClick={() => setSettingsOpen(true)}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-white/10 dark:hover:bg-white/15 dark:text-white border border-transparent dark:border-white/10 shadow-sm transition"
         >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>解析配置</span>
+          <Settings className="w-3.5 h-3.5" />
+          <span>设置</span>
         </button>
       </div>
     </header>

@@ -283,16 +283,30 @@ export const useAppStore = create<AppState>((set, get) => {
     previewTab: 'rendered',
 
     initSidecar: async () => {
-      const maxAttempts = 40;
+      const maxAttempts = 65; // up to ~26s (> Rust 20s poller timeout)
       for (let i = 0; i < maxAttempts; i += 1) {
         try {
           const info = await getSidecarInfo();
           set({ sidecarInfo: info });
           if (info.status === 'ready' && info.baseUrl) {
             await hydrateFromSidecar(info.baseUrl);
+            const after = get();
+            const onboarded =
+              typeof window !== 'undefined' &&
+              window.localStorage.getItem('prismdoc-onboarded-v1') === '1';
+            const hasCloudToken = Boolean(after.config?.remoteApiKey?.trim());
+            const isLocalReal = after.health?.mode === 'real';
+            if (
+              !onboarded &&
+              !hasCloudToken &&
+              !isLocalReal &&
+              after.tasks.length === 0
+            ) {
+              set({ isOnboardingOpen: true });
+            }
             return;
           }
-          if (info.status === 'error') {
+          if (info.status === 'needs_setup' || info.status === 'error') {
             if (isTauriRuntime()) {
               set({ isOnboardingOpen: true });
             }
@@ -306,8 +320,22 @@ export const useAppStore = create<AppState>((set, get) => {
               message: err instanceof Error ? err.message : String(err),
             },
           });
+          if (isTauriRuntime()) {
+            set({ isOnboardingOpen: true });
+          }
+          return;
         }
         await new Promise((r) => window.setTimeout(r, 400));
+      }
+      if (get().sidecarInfo.status === 'starting') {
+        set({
+          sidecarInfo: {
+            baseUrl: '',
+            status: 'needs_setup',
+            message: '本地服务初始化超时，请通过新手引导一键配置运行环境',
+          },
+          isOnboardingOpen: isTauriRuntime(),
+        });
       }
     },
 
@@ -342,13 +370,20 @@ export const useAppStore = create<AppState>((set, get) => {
 
     checkSidecarHealth: async () => {
       const state = get();
-      if (state.sidecarInfo.status !== 'ready' || !state.apiClient) return;
       try {
         const info = await getSidecarInfo();
-        if (info.status === 'error') {
+        if (state.sidecarInfo.status !== 'ready') {
+          set({ sidecarInfo: info });
+          if (info.status === 'ready' && info.baseUrl) {
+            await hydrateFromSidecar(info.baseUrl);
+          }
+          return;
+        }
+        if (info.status !== 'ready') {
           set({ sidecarInfo: info, health: null });
           return;
         }
+        if (!state.apiClient) return;
         const health = await state.apiClient.getHealth();
         set({ health });
       } catch {

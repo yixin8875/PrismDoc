@@ -7,7 +7,6 @@ use tauri::{Manager, RunEvent, WindowEvent};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let sidecar_manager = SidecarManager::new();
-    sidecar_manager.start();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -15,6 +14,12 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(sidecar_manager)
+        .setup(|app| {
+            let manager = app.state::<SidecarManager>();
+            manager.set_resource_dir(app.path().resource_dir().ok());
+            manager.start();
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_sidecar_info,
             commands::restart_sidecar,

@@ -50,6 +50,7 @@ export function TaskList() {
   const apiClient = useAppStore((s) => s.apiClient);
   const quickSwitchTier = useAppStore((s) => s.quickSwitchTier);
   const handleRestartSidecar = useAppStore((s) => s.handleRestartSidecar);
+  const setOnboardingOpen = useAppStore((s) => s.setOnboardingOpen);
   const refreshTasks = useAppStore((s) => s.refreshTasks);
   const jumpToSearchHit = useAppStore((s) => s.jumpToSearchHit);
   const showToast = useAppStore((s) => s.showToast);
@@ -356,8 +357,10 @@ export function TaskList() {
               <span className="text-xs font-medium text-gray-800 dark:text-gray-200 truncate">
                 {!isReady
                   ? isStarting
-                    ? 'Sidecar 启动中...'
-                    : 'Sidecar 离线'
+                    ? '环境检测与启动中...'
+                    : sidecarInfo.status === 'needs_setup'
+                      ? '待首次初始化'
+                      : '本地服务离线'
                   : config?.backend === 'mineru_api'
                     ? '远程 · MinerU API'
                     : config?.backend === 'remote_http'
@@ -368,12 +371,20 @@ export function TaskList() {
 
             {!isReady && !isStarting ? (
               <button
-                onClick={() => void handleRestartSidecar()}
-                className="text-[10px] font-medium text-rose-500 bg-rose-500/10 hover:bg-rose-500/20 px-1.5 py-0.5 rounded flex items-center gap-1 shrink-0 transition"
+                onClick={() =>
+                  sidecarInfo.status === 'needs_setup'
+                    ? setOnboardingOpen(true)
+                    : void handleRestartSidecar()
+                }
+                className="text-[10px] font-medium text-brand-600 dark:text-brand-400 bg-brand-500/10 hover:bg-brand-500/20 px-1.5 py-0.5 rounded flex items-center gap-1 shrink-0 transition"
               >
                 <RefreshCw className="w-2.5 h-2.5" />
-                <span>重启</span>
+                <span>{sidecarInfo.status === 'needs_setup' ? '引导' : '重启'}</span>
               </button>
+            ) : !isReady && isStarting ? (
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
+                Init
+              </span>
             ) : (
               <div className="flex items-center gap-1 shrink-0">
                 {config?.watchEnabled && (
@@ -393,7 +404,7 @@ export function TaskList() {
                         ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
                         : health?.mode === 'real'
                           ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
-                          : 'text-brand-600 dark:text-brand-400 bg-brand-500/10'
+                          : 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
                   }`}
                 >
                   {config?.backend === 'mineru_api'
@@ -404,7 +415,7 @@ export function TaskList() {
                         ? 'Smart'
                         : health?.mode === 'real'
                           ? 'Local'
-                          : 'Mock'}
+                          : '待配置'}
                 </span>
               </div>
             )}

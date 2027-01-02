@@ -55,10 +55,9 @@ jobs:
           releaseBody: |
             ## PrismDoc Release
 
-            - **多轮 Chat with PDF（带原图 BBox 精准溯源）**：升级 AI 洞察为多轮伴读对话，AI 回答自动附带 `[P页码 · #区块ID]` 引用胶囊，悬浮或点击直达原图 PDF 红框
-            - **双语对照导出 & 原生 Word (`.docx`) / HTML 导出**：一键导出可编辑 Word 文档（原生表格、PNG 插图与双语译文）、双语对照 Markdown 及自包含可打印双语 HTML
-            - **笔记直推 & S3/R2/OSS 图床**：一键写入本地 Obsidian Vault、创建 Notion 页面、推送飞书群机器人卡片，可选配 S3 / Cloudflare R2 / OSS 自动图床
-            - **全栈文档解析能力**：本地 MinerU 4.5 GPU + 远程 ≤200 页并发断点续传、首次启动 `uv` 零配置引导、本地 MCP Server 与 Ed25519 签名自动更新
+            - **修复新安装卡在「Sidecar 启动中」与误显 Mock 徽标**：Rust 端在启动时毫秒级预检可用 Python 环境与 `resource_dir`，跳过 Windows Store 假 stub，未配置环境时立即弹出两步式新手引导
+            - **全新两步式新手快速引导**：第 1 步约 25 秒通过内置 `uv` 自动配置轻量 Python 3.12 隔离核心（不再强装大体积本地引擎）；第 2 步可直接填入 **MinerU 官方云端 API Token** 开箱即用，或按需一键安装本地 GPU 引擎
+            - **独立 6 分类设置中心弹窗**：将原「解析配置」抽屉重构为左侧导航 + 右侧详情的独立设置中心（解析引擎 / 模型与目录 / AI 与双语伴读 / 知识库与图床 / 自动化与 MCP / 关于与更新）
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -18,7 +18,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[serde(rename_all = "camelCase")]
 pub struct SidecarInfo {
     pub base_url: String,
-    pub status: String, // "starting" | "ready" | "error"
+    pub status: String, // "starting" | "ready" | "needs_setup" | "error"
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
@@ -57,6 +57,7 @@ struct SidecarInner {
     info: SidecarInfo,
     generation: u64,
     is_external: bool,
+    resource_dir: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -72,23 +73,29 @@ impl SidecarManager {
                 info: SidecarInfo {
                     base_url: String::new(),
                     status: "starting".to_string(),
-                    message: Some("正在初始化 Python Sidecar...".to_string()),
+                    message: Some("正在检测 Python Sidecar 运行环境...".to_string()),
                 },
                 generation: 0,
                 is_external: false,
+                resource_dir: None,
             })),
         }
+    }
+
+    pub fn set_resource_dir(&self, dir: Option<PathBuf>) {
+        let mut guard = self.inner.lock().unwrap();
+        guard.resource_dir = dir;
     }
 
     pub fn start(&self) {
         self.stop();
 
-        let generation = {
+        let (generation, resource_dir) = {
             let mut guard = self.inner.lock().unwrap();
             guard.generation += 1;
             guard.info.status = "starting".to_string();
-            guard.info.message = Some("正在启动 Python Sidecar...".to_string());
-            guard.generation
+            guard.info.message = Some("正在检测 Python Sidecar 运行环境...".to_string());
+            (guard.generation, guard.resource_dir.clone())
         };
 
         // Dev override: reuse developer-managed Python server if MINERU_DEV_SERVER_URL is set.
@@ -109,81 +116,121 @@ impl SidecarManager {
             }
         }
 
-        let port = match allocate_free_port() {
-            Ok(p) => p,
-            Err(e) => {
-                let mut guard = self.inner.lock().unwrap();
-                guard.info = SidecarInfo {
-                    base_url: String::new(),
-                    status: "error".to_string(),
-                    message: Some(format!("无法分配本地空闲端口: {}", e)),
-                };
-                return;
-            }
-        };
-
-        let base_url = format!("http://127.0.0.1:{}", port);
-
-        let (project_root, script_path) = match locate_sidecar_script() {
-            Some(pair) => pair,
-            None => {
-                let mut guard = self.inner.lock().unwrap();
-                guard.info = SidecarInfo {
-                    base_url,
-                    status: "error".to_string(),
-                    message: Some("未找到 python-sidecar/run_server.py".to_string()),
-                };
-                return;
-            }
-        };
-
-        let python_bin = locate_python_binary(&project_root);
-        let sidecar_dir = script_path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| project_root.join("python-sidecar"));
-
-        let mut cmd = Command::new(&python_bin);
-        cmd.arg(&script_path)
-            .arg("--port")
-            .arg(port.to_string())
-            .current_dir(&sidecar_dir)
-            .env("PYTHONUNBUFFERED", "1")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-
-        #[cfg(windows)]
-        {
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-
-        match cmd.spawn() {
-            Ok(child) => {
-                {
-                    let mut guard = self.inner.lock().unwrap();
-                    guard.child = Some(child);
-                    guard.is_external = false;
-                    guard.info = SidecarInfo {
-                        base_url: base_url.clone(),
-                        status: "starting".to_string(),
-                        message: Some(format!("Python Sidecar 启动中 (port {})...", port)),
-                    };
+        // Run environment probe + process launch asynchronously so window opens with 0ms block.
+        let manager = self.clone();
+        thread::spawn(move || {
+            let port = match allocate_free_port() {
+                Ok(p) => p,
+                Err(e) => {
+                    let mut guard = manager.inner.lock().unwrap();
+                    if guard.generation == generation {
+                        guard.info = SidecarInfo {
+                            base_url: String::new(),
+                            status: "error".to_string(),
+                            message: Some(format!("无法分配本地空闲端口: {}", e)),
+                        };
+                    }
+                    return;
                 }
-                self.spawn_health_poller(base_url, generation);
+            };
+
+            let base_url = format!("http://127.0.0.1:{}", port);
+
+            let (project_root, script_path) = match locate_sidecar_script(resource_dir.as_deref()) {
+                Some(pair) => pair,
+                None => {
+                    let mut guard = manager.inner.lock().unwrap();
+                    if guard.generation == generation {
+                        guard.info = SidecarInfo {
+                            base_url,
+                            status: "error".to_string(),
+                            message: Some("未找到内置 python-sidecar/run_server.py，请重新安装 PrismDoc".to_string()),
+                        };
+                    }
+                    return;
+                }
+            };
+
+            // Fast pre-check: find a real Python binary with fastapi/uvicorn/httpx/pypdf installed.
+            let python_bin = match locate_ready_python(&project_root) {
+                Some(py) => py,
+                None => {
+                    let mut guard = manager.inner.lock().unwrap();
+                    if guard.generation == generation {
+                        guard.info = SidecarInfo {
+                            base_url: String::new(),
+                            status: "needs_setup".to_string(),
+                            message: Some(
+                                "首次使用需初始化轻量 Python 3.12 运行环境（约 30 秒，一键自动完成）"
+                                    .to_string(),
+                            ),
+                        };
+                    }
+                    return;
+                }
+            };
+
+            let sidecar_dir = script_path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| project_root.join("python-sidecar"));
+
+            let mut cmd = Command::new(&python_bin);
+            cmd.arg(&script_path)
+                .arg("--port")
+                .arg(port.to_string())
+                .current_dir(&sidecar_dir)
+                .env("PYTHONUNBUFFERED", "1")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+
+            #[cfg(windows)]
+            {
+                cmd.creation_flags(CREATE_NO_WINDOW);
             }
-            Err(e) => {
-                let mut guard = self.inner.lock().unwrap();
-                guard.info = SidecarInfo {
-                    base_url,
-                    status: "error".to_string(),
-                    message: Some(format!(
-                        "启动 Python Sidecar 失败 ({}): {} — 可点击「环境引导」一键初始化 Python 3.12 环境",
-                        python_bin.display(),
-                        e
-                    )),
-                };
+
+            // Re-check generation before spawning in case stop()/start() was called concurrently.
+            {
+                let guard = manager.inner.lock().unwrap();
+                if guard.generation != generation {
+                    return;
+                }
             }
-        }
+
+            match cmd.spawn() {
+                Ok(child) => {
+                    {
+                        let mut guard = manager.inner.lock().unwrap();
+                        if guard.generation != generation {
+                            let _ = child;
+                            return;
+                        }
+                        guard.child = Some(child);
+                        guard.is_external = false;
+                        guard.info = SidecarInfo {
+                            base_url: base_url.clone(),
+                            status: "starting".to_string(),
+                            message: Some(format!("Python Sidecar 启动中 (port {})...", port)),
+                        };
+                    }
+                    manager.spawn_health_poller(base_url, generation);
+                }
+                Err(e) => {
+                    let mut guard = manager.inner.lock().unwrap();
+                    if guard.generation == generation {
+                        guard.info = SidecarInfo {
+                            base_url,
+                            status: "needs_setup".to_string(),
+                            message: Some(format!(
+                                "无法启动 Python Sidecar ({}): {} — 请在引导向导中一键初始化环境",
+                                python_bin.display(),
+                                e
+                            )),
+                        };
+                    }
+                }
+            }
+        });
     }
 
     pub fn stop(&self) {
@@ -213,7 +260,7 @@ impl SidecarManager {
                     guard.child = None;
                     guard.info.status = "error".to_string();
                     guard.info.message = Some(format!(
-                        "Python Sidecar 进程意外退出 (code: {:?})，可能缺少依赖，请打开「环境引导」一键配置",
+                        "Python Sidecar 进程意外退出 (code: {:?})，请打开「新手引导」修复运行环境",
                         exit_status.code()
                     ));
                 }
@@ -224,9 +271,12 @@ impl SidecarManager {
 
     pub fn restart(&self) -> SidecarInfo {
         self.start();
-        for _ in 0..35 {
+        for _ in 0..50 {
             let info = self.get_info();
-            if info.status == "ready" || info.status == "error" {
+            if info.status == "ready"
+                || info.status == "error"
+                || info.status == "needs_setup"
+            {
                 return info;
             }
             thread::sleep(Duration::from_millis(200));
@@ -248,9 +298,9 @@ impl SidecarManager {
                         if let Some(child) = guard.child.as_mut() {
                             if let Ok(Some(status)) = child.try_wait() {
                                 guard.child = None;
-                                guard.info.status = "error".to_string();
+                                guard.info.status = "needs_setup".to_string();
                                 guard.info.message = Some(format!(
-                                    "Python Sidecar 启动时退出 (code: {:?})，请点击「环境引导」一键安装依赖",
+                                    "Python Sidecar 启动时退出 (code: {:?})，请点击「一键初始化环境」安装所需依赖",
                                     status.code()
                                 ));
                                 return;
@@ -273,9 +323,9 @@ impl SidecarManager {
 
             let mut guard = inner.lock().unwrap();
             if guard.generation == generation && guard.info.status == "starting" {
-                guard.info.status = "error".to_string();
+                guard.info.status = "needs_setup".to_string();
                 guard.info.message = Some(
-                    "Python Sidecar 健康检查超时，请点击「环境引导」初始化或修复 Python 运行环境"
+                    "Python Sidecar 健康检查超时，请点击「一键初始化环境」完成或修复运行环境"
                         .to_string(),
                 );
             }
@@ -350,6 +400,19 @@ fn probe_command_ok(bin: &Path, args: &[&str]) -> bool {
     cmd.status().map(|s| s.success()).unwrap_or(false)
 }
 
+fn is_windows_store_stub(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let lower = path.to_string_lossy().to_lowercase();
+        lower.contains("windowsapps\\python")
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 pub fn locate_uv_binary() -> Option<PathBuf> {
     let home = user_home_dir();
     let bin_name = if cfg!(windows) { "uv.exe" } else { "uv" };
@@ -360,8 +423,7 @@ pub fn locate_uv_binary() -> Option<PathBuf> {
         PathBuf::from(bin_name),
     ];
     for cand in candidates {
-        if cand.is_file() || (cand == Path::new(bin_name) && probe_command_ok(&cand, &["--version"]))
-        {
+        if cand.is_file() || cand == Path::new(bin_name) {
             if probe_command_ok(&cand, &["--version"]) {
                 return Some(cand);
             }
@@ -370,7 +432,76 @@ pub fn locate_uv_binary() -> Option<PathBuf> {
     None
 }
 
-pub fn inspect_runtime_status() -> RuntimeStatus {
+fn python_candidates(project_root: &Path) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let home = user_home_dir();
+
+    #[cfg(windows)]
+    {
+        candidates.push(project_root.join(".venv").join("Scripts").join("python.exe"));
+        candidates.push(
+            project_root
+                .join("python-sidecar")
+                .join(".venv")
+                .join("Scripts")
+                .join("python.exe"),
+        );
+        candidates.push(home.join(".prismdoc").join(".venv").join("Scripts").join("python.exe"));
+        candidates.push(home.join(".mineru-studio").join(".venv").join("Scripts").join("python.exe"));
+        candidates.push(PathBuf::from("python"));
+    }
+
+    #[cfg(not(windows))]
+    {
+        candidates.push(project_root.join(".venv").join("bin").join("python"));
+        candidates.push(
+            project_root
+                .join("python-sidecar")
+                .join(".venv")
+                .join("bin")
+                .join("python"),
+        );
+        candidates.push(home.join(".prismdoc").join(".venv").join("bin").join("python"));
+        candidates.push(home.join(".mineru-studio").join(".venv").join("bin").join("python"));
+        candidates.push(PathBuf::from("python3"));
+    }
+
+    candidates
+}
+
+fn locate_ready_python(project_root: &Path) -> Option<PathBuf> {
+    for cand in python_candidates(project_root) {
+        if is_windows_store_stub(&cand) {
+            continue;
+        }
+        let is_bare = cand.components().count() == 1;
+        if !is_bare && !cand.is_file() {
+            continue;
+        }
+        if probe_command_ok(&cand, &["-c", "import fastapi, uvicorn, httpx, pypdf"]) {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn locate_any_python(project_root: &Path) -> Option<PathBuf> {
+    for cand in python_candidates(project_root) {
+        if is_windows_store_stub(&cand) {
+            continue;
+        }
+        let is_bare = cand.components().count() == 1;
+        if !is_bare && !cand.is_file() {
+            continue;
+        }
+        if probe_command_ok(&cand, &["-c", "import sys; print(sys.version_info[:2])"]) {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+pub fn inspect_runtime_status(resource_dir: Option<&Path>) -> RuntimeStatus {
     let platform = if cfg!(target_os = "windows") {
         "windows"
     } else if cfg!(target_os = "macos") {
@@ -380,7 +511,7 @@ pub fn inspect_runtime_status() -> RuntimeStatus {
     }
     .to_string();
 
-    let sidecar_loc = locate_sidecar_script();
+    let sidecar_loc = locate_sidecar_script(resource_dir);
     let sidecar_script_found = sidecar_loc.is_some();
     let (project_root, sidecar_dir) = match &sidecar_loc {
         Some((root, script)) => (
@@ -400,24 +531,15 @@ pub fn inspect_runtime_status() -> RuntimeStatus {
     let uv_found = uv_bin.is_some();
     let uv_path = uv_bin.map(|p| p.to_string_lossy().to_string());
 
-    let py_bin = locate_python_binary(&project_root);
-    let python_found = probe_command_ok(&py_bin, &["--version"]);
-    let python_path = if python_found {
-        Some(py_bin.to_string_lossy().to_string())
-    } else {
-        None
-    };
+    let ready_py = locate_ready_python(&project_root);
+    let any_py = ready_py.clone().or_else(|| locate_any_python(&project_root));
+    let python_found = any_py.is_some();
+    let python_path = any_py.as_ref().map(|p| p.to_string_lossy().to_string());
+    let venv_ready = ready_py.is_some();
 
-    let venv_ready = if python_found {
-        probe_command_ok(&py_bin, &["-c", "import fastapi, uvicorn, httpx, pypdf"])
-    } else {
-        false
-    };
-
-    let mineru_installed = if python_found {
-        probe_command_ok(&py_bin, &["-c", "import mineru"])
-    } else {
-        false
+    let mineru_installed = match &ready_py {
+        Some(py) => probe_command_ok(py, &["-c", "import mineru"]),
+        None => false,
     };
 
     RuntimeStatus {
@@ -520,16 +642,13 @@ pub fn bootstrap_python_env(
     install_mineru: bool,
     mirror: &str,
 ) -> Result<RuntimeStatus, String> {
-    let (_root, script_path) = locate_sidecar_script()
+    let resource_dir = app.path().resource_dir().ok();
+    let (_root, script_path) = locate_sidecar_script(resource_dir.as_deref())
         .ok_or_else(|| "未找到内置 python-sidecar/run_server.py，请重新安装 PrismDoc".to_string())?;
     let sidecar_dir = script_path
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| "无法定位 python-sidecar 目录".to_string())?;
-    let req_file = sidecar_dir.join("requirements.txt");
-    if !req_file.is_file() {
-        return Err(format!("未找到依赖清单: {}", req_file.display()));
-    }
 
     // Step 1: Ensure uv is available
     emit_bootstrap(app, "准备 uv 工具", 10, "正在检测本机 uv 运行时管理器...", false, None);
@@ -630,16 +749,16 @@ pub fn bootstrap_python_env(
         return Err(msg);
     }
 
-    // Step 3: Install lightweight Sidecar requirements
+    // Step 3: Install lightweight Sidecar core packages (WITHOUT heavy mineru unless requested!)
     let use_cn_mirror = mirror.eq_ignore_ascii_case("cn");
     emit_bootstrap(
         app,
-        "安装 Sidecar 核心依赖",
+        "安装轻量 Sidecar 核心依赖",
         58,
         if use_cn_mirror {
-            "正在通过清华镜像源安装 FastAPI / pypdf / httpx 等核心依赖..."
+            "正在通过清华镜像源安装 FastAPI / pypdf / httpx / python-docx 等轻量核心依赖（约 20–30 秒）..."
         } else {
-            "正在从官方 PyPI 安装 FastAPI / pypdf / httpx 等核心依赖..."
+            "正在从官方 PyPI 安装 FastAPI / pypdf / httpx / python-docx 等轻量核心依赖..."
         },
         false,
         None,
@@ -649,14 +768,22 @@ pub fn bootstrap_python_env(
     pip_cmd
         .args(["pip", "install", "--python"])
         .arg(&venv_python)
-        .arg("-r")
-        .arg(&req_file);
+        .args([
+            "fastapi>=0.115.0,<1.0.0",
+            "uvicorn[standard]>=0.32.0,<1.0.0",
+            "pydantic>=2.9.0,<3.0.0",
+            "pypdfium2>=4.30.0",
+            "Pillow>=10.4.0",
+            "pypdf>=5.0.0",
+            "httpx>=0.27.0",
+            "python-docx>=1.1.2",
+        ]);
     if use_cn_mirror {
         pip_cmd.args(["--index-url", "https://pypi.tuna.tsinghua.edu.cn/simple"]);
     }
-    if let Err(e) = run_streaming_command(app, "安装 Sidecar 核心依赖", 72, pip_cmd) {
-        let msg = format!("安装 Sidecar 依赖失败: {}", e);
-        emit_bootstrap(app, "安装 Sidecar 核心依赖", 72, &msg, true, Some(msg.clone()));
+    if let Err(e) = run_streaming_command(app, "安装轻量 Sidecar 核心依赖", 72, pip_cmd) {
+        let msg = format!("安装 Sidecar 核心依赖失败: {}", e);
+        emit_bootstrap(app, "安装轻量 Sidecar 核心依赖", 72, &msg, true, Some(msg.clone()));
         return Err(msg);
     }
 
@@ -674,12 +801,12 @@ pub fn bootstrap_python_env(
         mineru_cmd
             .args(["pip", "install", "--python"])
             .arg(&venv_python)
-            .args(["-U", "mineru"]);
+            .args(["-U", "mineru>=4.0,<5"]);
         if use_cn_mirror {
             mineru_cmd.args(["--index-url", "https://pypi.tuna.tsinghua.edu.cn/simple"]);
         }
         if let Err(e) = run_streaming_command(app, "安装本地 MinerU 推理引擎", 90, mineru_cmd) {
-            let msg = format!("安装本地 MinerU 失败（Sidecar 核心依赖已装好，仍可先使用云端 API）: {}", e);
+            let msg = format!("安装本地 MinerU 失败（核心环境已就绪，可先用云端 API）: {}", e);
             emit_bootstrap(app, "安装本地 MinerU 推理引擎", 90, &msg, false, None);
         }
     }
@@ -689,19 +816,19 @@ pub fn bootstrap_python_env(
         app,
         "启动本地 Sidecar 服务",
         95,
-        "依赖准备完毕，正在拉起 PrismDoc Python Sidecar...",
+        format!("核心依赖已就绪 ({})，正在启动 PrismDoc Sidecar...", sidecar_dir.display()),
         false,
         None,
     );
     let sidecar_info = manager.restart();
-    let final_status = inspect_runtime_status();
+    let final_status = inspect_runtime_status(resource_dir.as_deref());
 
     if sidecar_info.status == "ready" {
         emit_bootstrap(
             app,
             "环境初始化完成",
             100,
-            format!("PrismDoc 运行环境就绪 ({})", sidecar_info.base_url),
+            format!("PrismDoc 运行环境已就绪 ({})", sidecar_info.base_url),
             true,
             None,
         );
@@ -722,28 +849,34 @@ fn allocate_free_port() -> std::io::Result<u16> {
     Ok(port)
 }
 
-fn locate_sidecar_script() -> Option<(PathBuf, PathBuf)> {
+fn locate_sidecar_script(resource_dir: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
     let mut roots: Vec<PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        roots.push(cwd);
+    if let Some(res) = resource_dir {
+        roots.push(res.to_path_buf());
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
             roots.push(parent.to_path_buf());
-            // macOS .app bundle: PrismDoc.app/Contents/MacOS/prismdoc -> Contents/Resources
             if let Some(contents_dir) = parent.parent() {
                 roots.push(contents_dir.join("Resources"));
             }
         }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.push(cwd);
     }
 
     for start in roots {
         let mut cursor = Some(start.as_path());
         for _ in 0..6 {
             if let Some(dir) = cursor {
-                let candidate = dir.join("python-sidecar").join("run_server.py");
-                if candidate.is_file() {
-                    return Some((dir.to_path_buf(), candidate));
+                let direct = dir.join("python-sidecar").join("run_server.py");
+                if direct.is_file() {
+                    return Some((dir.to_path_buf(), direct));
+                }
+                let up_candidate = dir.join("_up_").join("python-sidecar").join("run_server.py");
+                if up_candidate.is_file() {
+                    return Some((dir.join("_up_"), up_candidate));
                 }
                 let resources_candidate = dir
                     .join("Resources")
@@ -759,54 +892,6 @@ fn locate_sidecar_script() -> Option<(PathBuf, PathBuf)> {
         }
     }
     None
-}
-
-fn locate_python_binary(project_root: &Path) -> PathBuf {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let home = user_home_dir();
-
-    #[cfg(windows)]
-    {
-        candidates.push(project_root.join(".venv").join("Scripts").join("python.exe"));
-        candidates.push(
-            project_root
-                .join("python-sidecar")
-                .join(".venv")
-                .join("Scripts")
-                .join("python.exe"),
-        );
-        candidates.push(home.join(".prismdoc").join(".venv").join("Scripts").join("python.exe"));
-        candidates.push(home.join(".mineru-studio").join(".venv").join("Scripts").join("python.exe"));
-    }
-
-    #[cfg(not(windows))]
-    {
-        candidates.push(project_root.join(".venv").join("bin").join("python"));
-        candidates.push(
-            project_root
-                .join("python-sidecar")
-                .join(".venv")
-                .join("bin")
-                .join("python"),
-        );
-        candidates.push(home.join(".prismdoc").join(".venv").join("bin").join("python"));
-        candidates.push(home.join(".mineru-studio").join(".venv").join("bin").join("python"));
-    }
-
-    for path in candidates {
-        if path.is_file() {
-            return path;
-        }
-    }
-
-    #[cfg(windows)]
-    {
-        PathBuf::from("python")
-    }
-    #[cfg(not(windows))]
-    {
-        PathBuf::from("python3")
-    }
 }
 
 fn check_health_endpoint(base_url: &str) -> bool {

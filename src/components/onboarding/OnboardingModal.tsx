@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
   CheckCircle2,
   Cloud,
+  CloudDownload,
   Cpu,
+  ExternalLink,
+  KeyRound,
   Loader2,
   RefreshCw,
   Rocket,
   Terminal,
-  Wrench,
   X,
   XCircle,
 } from 'lucide-react';
@@ -18,33 +21,55 @@ import {
   listenRuntimeBootstrap,
 } from '@/services/tauri';
 import { useAppStore } from '@/store/useAppStore';
-import type { RuntimeStatus } from '@/types/types';
+import type { ParseConfig, RuntimeStatus } from '@/types/types';
+import { PrismDocLogo } from '../layout/PrismDocLogo';
+
+const ONBOARDED_KEY = 'prismdoc-onboarded-v1';
 
 export function OnboardingModal() {
   const isOpen = useAppStore((s) => s.isOnboardingOpen);
   const setOpen = useAppStore((s) => s.setOnboardingOpen);
+  const sidecarInfo = useAppStore((s) => s.sidecarInfo);
+  const health = useAppStore((s) => s.health);
+  const config = useAppStore((s) => s.config);
+  const apiClient = useAppStore((s) => s.apiClient);
   const initSidecar = useAppStore((s) => s.initSidecar);
-  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
+  const saveConfig = useAppStore((s) => s.saveConfig);
   const showToast = useAppStore((s) => s.showToast);
 
+  const [step, setStep] = useState<1 | 2>(1);
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [checking, setChecking] = useState(false);
-  const [mode, setMode] = useState<'cloud' | 'local'>('cloud');
+
+  // Step 1: uv runtime bootstrap
+  const [installLocalOnBootstrap, setInstallLocalOnBootstrap] = useState(false);
   const [mirror, setMirror] = useState<'cn' | 'pypi'>('cn');
-  const [running, setRunning] = useState(false);
+  const [bootstrapping, setBootstrapping] = useState(false);
   const [stepLabel, setStepLabel] = useState('');
   const [progress, setProgress] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [succeeded, setSucceeded] = useState(false);
+
+  // Step 2: Engine setup (Cloud API Token OR Local GPU)
+  const [engineChoice, setEngineChoice] = useState<'cloud' | 'local'>('cloud');
+  const [apiToken, setApiToken] = useState('');
+  const [savingEngine, setSavingEngine] = useState(false);
+  const [downloadingModels, setDownloadingModels] = useState(false);
 
   const logEndRef = useRef<HTMLDivElement>(null);
+
+  const isSidecarReady = sidecarInfo.status === 'ready' && Boolean(apiClient);
 
   const refreshStatus = async () => {
     setChecking(true);
     try {
       const next = await getRuntimeStatus();
       setStatus(next);
+      if (next.venvReady && sidecarInfo.status === 'ready') {
+        setStep(2);
+      } else if (!next.venvReady) {
+        setStep(1);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -54,7 +79,15 @@ export function OnboardingModal() {
 
   useEffect(() => {
     if (!isOpen) return;
+    setErrorMsg(null);
+    setApiToken(config?.remoteApiKey ?? '');
+    if (health?.mode === 'real' && !config?.remoteApiKey) {
+      setEngineChoice('local');
+    } else {
+      setEngineChoice('cloud');
+    }
     void refreshStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   useEffect(() => {
@@ -70,10 +103,7 @@ export function OnboardingModal() {
         setErrorMsg(ev.error);
       }
       if (ev.done) {
-        setRunning(false);
-        if (!ev.error) {
-          setSucceeded(true);
-        }
+        setBootstrapping(false);
       }
     }).then((fn) => {
       unlisten = fn;
@@ -89,246 +119,494 @@ export function OnboardingModal() {
 
   if (!isOpen) return null;
 
-  const handleBootstrap = async () => {
+  const markOnboardedAndClose = () => {
+    try {
+      window.localStorage.setItem(ONBOARDED_KEY, '1');
+    } catch {
+      // Ignore storage error
+    }
+    setOpen(false);
+  };
+
+  const handleBootstrap = async (withLocalMineru: boolean) => {
     if (!isTauriRuntime()) {
-      showToast('仅 PrismDoc 桌面端支持一键环境初始化');
+      showToast('仅 PrismDoc 桌面客户端支持自动初始化本地环境');
       return;
     }
-    setRunning(true);
+    setBootstrapping(true);
     setErrorMsg(null);
-    setSucceeded(false);
     setProgress(5);
     setStepLabel('准备初始化...');
     setLogs([
-      `[PrismDoc] 开始初始化 (${mode === 'local' ? '完整本地 GPU 模式' : '极速云端模式'}, 源: ${mirror === 'cn' ? '清华 PyPI 镜像' : '官方 PyPI'})`,
+      `[PrismDoc] 正在自动准备 Python 3.12 隔离环境（${withLocalMineru ? '含本地 MinerU 引擎' : '轻量云端核心'}，源：${mirror === 'cn' ? '清华镜像' : '官方 PyPI'}）...`,
     ]);
 
     try {
-      const next = await bootstrapPythonEnv(mode === 'local', mirror);
+      const next = await bootstrapPythonEnv(withLocalMineru, mirror);
       setStatus(next);
-      setSucceeded(true);
       setProgress(100);
       await initSidecar();
-      showToast('Python Sidecar 运行环境已就绪');
+      showToast('基础运行环境已就绪，请配置解析引擎');
+      setStep(2);
+      if (withLocalMineru) {
+        setEngineChoice('local');
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
-      setRunning(false);
+      setBootstrapping(false);
     }
   };
 
-  const StatusBadge = ({ ok, label }: { ok: boolean; label: string }) => (
-    <div
-      className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
-        ok
-          ? 'bg-emerald-500/[0.06] border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
-          : 'bg-gray-50 dark:bg-white/[0.03] border-gray-200 dark:border-surface-border text-gray-600 dark:text-gray-400'
-      }`}
-    >
-      <span className="font-medium">{label}</span>
-      {ok ? (
-        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          已就绪
-        </span>
-      ) : (
-        <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
-          <XCircle className="w-3.5 h-3.5" />
-          待配置
-        </span>
-      )}
-    </div>
-  );
+  const handleSaveCloudEngine = async () => {
+    if (!config) {
+      showToast('请先完成第 1 步基础运行环境初始化');
+      setStep(1);
+      return;
+    }
+    const cleanToken = apiToken.trim();
+    if (!cleanToken) {
+      setErrorMsg('请粘贴你的 MinerU 官方 API Token（可在 mineru.net 免费申请）');
+      return;
+    }
+    setSavingEngine(true);
+    setErrorMsg(null);
+    try {
+      const nextCfg: ParseConfig = {
+        ...config,
+        backend: 'mineru_api',
+        remoteBaseUrl: config.remoteBaseUrl || 'https://mineru.net/api/v4',
+        remoteApiKey: cleanToken,
+      };
+      await saveConfig(nextCfg);
+      markOnboardedAndClose();
+      showToast('已启用 MinerU 云端 API，拖入 PDF 即可开始解析！');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingEngine(false);
+    }
+  };
+
+  const handleUseLocalEngine = async () => {
+    if (!config) {
+      setStep(1);
+      return;
+    }
+    setSavingEngine(true);
+    setErrorMsg(null);
+    try {
+      await saveConfig({ ...config, backend: 'auto' });
+      markOnboardedAndClose();
+      showToast('已切换本地 GPU/CPU 解析引擎');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingEngine(false);
+    }
+  };
+
+  const handleTriggerLocalModels = async () => {
+    if (!apiClient) return;
+    setDownloadingModels(true);
+    try {
+      await apiClient.downloadModels('standard', 'modelscope');
+      showToast('已开始后台下载 Standard 模型权重（ModelScope 加速）');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDownloadingModels(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4">
-      <div className="w-full max-w-[600px] rounded-2xl bg-white dark:bg-surface-panel border border-gray-200 dark:border-surface-border shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[3px] p-4">
+      <div className="w-full max-w-[640px] rounded-2xl bg-white dark:bg-surface-panel border border-gray-200 dark:border-surface-border shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-gray-200 dark:border-surface-border flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gray-900 dark:bg-white text-white dark:text-gray-900 flex items-center justify-center shadow-sm">
-              <Wrench className="w-4 h-4" />
-            </div>
+        <div className="px-6 py-4 border-b border-gray-200 dark:border-surface-border flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <PrismDocLogo className="w-8 h-8 rounded-lg shadow-sm" />
             <div>
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
-                PrismDoc 运行环境向导（uv 零配置引导）
+                欢迎使用 PrismDoc · 新手快速引导
               </h2>
               <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                自动创建隔离的 Python 3.12 环境，不污染系统 Python
+                两步完成环境与解析引擎配置，支持云端 API 免装模型或本地 GPU 离线解析
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            disabled={running}
-            onClick={() => setOpen(false)}
+            disabled={bootstrapping}
+            onClick={markOnboardedAndClose}
             className="p-1.5 rounded-lg text-gray-400 hover:text-gray-800 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5 disabled:opacity-30 transition"
-            title="关闭"
+            title="稍后配置"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
+        {/* Stepper bar */}
+        <div className="px-6 py-2.5 bg-gray-50/80 dark:bg-black/20 border-b border-gray-200 dark:border-surface-border flex items-center gap-3 text-xs">
+          <button
+            type="button"
+            disabled={bootstrapping}
+            onClick={() => setStep(1)}
+            className={`flex items-center gap-2 font-medium transition ${
+              step === 1
+                ? 'text-gray-900 dark:text-white'
+                : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+            }`}
+          >
+            <span
+              className={`w-5 h-5 rounded-full text-[11px] font-semibold flex items-center justify-center ${
+                isSidecarReady
+                  ? 'bg-emerald-500 text-white'
+                  : step === 1
+                    ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900'
+                    : 'bg-gray-200 dark:bg-white/10 text-gray-500'
+              }`}
+            >
+              {isSidecarReady ? '✓' : '1'}
+            </span>
+            <span>基础运行环境（~30 秒）</span>
+          </button>
+
+          <ArrowRight className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+
+          <button
+            type="button"
+            disabled={bootstrapping || !isSidecarReady}
+            onClick={() => setStep(2)}
+            className={`flex items-center gap-2 font-medium disabled:opacity-45 transition ${
+              step === 2
+                ? 'text-gray-900 dark:text-white'
+                : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+            }`}
+          >
+            <span
+              className={`w-5 h-5 rounded-full text-[11px] font-semibold flex items-center justify-center ${
+                step === 2
+                  ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900'
+                  : 'bg-gray-200 dark:bg-white/10 text-gray-500'
+              }`}
+            >
+              2
+            </span>
+            <span>配置解析引擎（云端 API / 本地 GPU）</span>
+          </button>
+        </div>
+
         {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-4">
-          {/* Diagnostics grid */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
-                本机运行环境自检
-              </span>
-              <button
-                type="button"
-                disabled={checking || running}
-                onClick={() => void refreshStatus()}
-                className="text-[11px] text-gray-500 hover:text-brand-500 flex items-center gap-1 disabled:opacity-40 transition"
-              >
-                <RefreshCw
-                  className={`w-3 h-3 ${checking ? 'animate-spin' : ''}`}
-                />
-                <span>重新检测</span>
-              </button>
-            </div>
-
-            {status ? (
-              <div className="grid grid-cols-2 gap-2">
-                <StatusBadge ok={status.uvFound} label="uv 包管理器" />
-                <StatusBadge
-                  ok={status.venvReady}
-                  label="Python 3.12 Sidecar 核心"
-                />
-                <StatusBadge
-                  ok={status.sidecarScriptFound}
-                  label="内置 Sidecar 服务端脚本"
-                />
-                <StatusBadge
-                  ok={status.mineruInstalled}
-                  label="本地 MinerU GPU 引擎（可选）"
-                />
-              </div>
-            ) : (
-              <div className="text-xs text-gray-400 py-2 flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>正在扫描本机运行环境...</span>
-              </div>
-            )}
-
-            {status?.managedVenvDir && (
-              <div className="text-[11px] text-gray-400 font-mono truncate">
-                隔离环境路径：{status.managedVenvDir}
-              </div>
-            )}
-          </div>
-
-          {/* Mode selector */}
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
-              选择初始化模式
-            </span>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={running}
-                onClick={() => setMode('cloud')}
-                className={`p-3 rounded-xl border text-left transition ${
-                  mode === 'cloud'
-                    ? 'border-brand-500 bg-brand-500/[0.08]'
-                    : 'border-gray-200 dark:border-surface-border hover:bg-gray-50 dark:hover:bg-white/[0.03]'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-900 dark:text-white">
-                  <Cloud className="w-3.5 h-3.5 text-brand-500" />
-                  <span>极速云端模式</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-600 dark:text-brand-400">
-                    推荐
+        <div className="p-6 overflow-y-auto space-y-4">
+          {step === 1 ? (
+            <>
+              {/* Diagnostics summary */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    第 1 步：准备隔离的轻量 Python 3.12 本地服务
                   </span>
+                  <button
+                    type="button"
+                    disabled={checking || bootstrapping}
+                    onClick={() => void refreshStatus()}
+                    className="text-[11px] text-gray-500 hover:text-brand-500 flex items-center gap-1 disabled:opacity-40 transition"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${checking ? 'animate-spin' : ''}`}
+                    />
+                    <span>重新检测</span>
+                  </button>
                 </div>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                  约 30 秒完成。仅安装轻量 Sidecar，搭配 MinerU 官方云端 API 使用，不占显卡显存。
-                </p>
-              </button>
 
-              <button
-                type="button"
-                disabled={running}
-                onClick={() => setMode('local')}
-                className={`p-3 rounded-xl border text-left transition ${
-                  mode === 'local'
-                    ? 'border-brand-500 bg-brand-500/[0.08]'
-                    : 'border-gray-200 dark:border-surface-border hover:bg-gray-50 dark:hover:bg-white/[0.03]'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-900 dark:text-white">
-                  <Cpu className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>完整本地 GPU 模式</span>
-                </div>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                  同时安装本地 <code className="font-mono">mineru</code> 推理引擎，完全离线解析（安装后可在设置下载模型）。
+                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                  无论使用<strong>云端 MinerU API</strong> 还是<strong>本地 GPU 解析</strong>，都需要先初始化一个隔离在{' '}
+                  <code className="font-mono text-[11px]">~/.prismdoc/.venv</code> 的轻量本地服务（负责 PDF 渲染、200 页自动拆片、双语与 Word 导出），不会污染系统环境。
                 </p>
-              </button>
-            </div>
-          </div>
 
-          {/* Mirror selector */}
-          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border">
-            <span className="text-xs text-gray-700 dark:text-gray-300">
-              PyPI 依赖下载源
-            </span>
-            <div className="flex items-center gap-1.5">
-              {(
-                [
-                  { id: 'cn', label: '清华镜像（国内加速）' },
-                  { id: 'pypi', label: '官方 PyPI' },
-                ] as const
-              ).map((opt) => (
+                {status && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {[
+                      { ok: status.uvFound, label: 'uv 环境管理器' },
+                      { ok: status.venvReady, label: 'Python 3.12 Sidecar 核心' },
+                      { ok: status.sidecarScriptFound, label: '内置服务端脚本' },
+                      { ok: status.mineruInstalled, label: '本地 MinerU 引擎（可选）' },
+                    ].map((item) => (
+                      <div
+                        key={item.label}
+                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                          item.ok
+                            ? 'bg-emerald-500/[0.06] border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-gray-50 dark:bg-white/[0.03] border-gray-200 dark:border-surface-border text-gray-600 dark:text-gray-400'
+                        }`}
+                      >
+                        <span className="font-medium">{item.label}</span>
+                        {item.ok ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            就绪
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
+                            <XCircle className="w-3.5 h-3.5" />
+                            待安装
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Install mode options */}
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
-                  key={opt.id}
                   type="button"
-                  disabled={running}
-                  onClick={() => setMirror(opt.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
-                    mirror === opt.id
-                      ? 'bg-brand-500 text-white'
-                      : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200/60 dark:hover:bg-white/10'
+                  disabled={bootstrapping}
+                  onClick={() => setInstallLocalOnBootstrap(false)}
+                  className={`p-3 rounded-xl border text-left transition ${
+                    !installLocalOnBootstrap
+                      ? 'border-brand-500 bg-brand-500/[0.08]'
+                      : 'border-gray-200 dark:border-surface-border hover:bg-gray-50 dark:hover:bg-white/[0.03]'
                   }`}
                 >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Progress & live terminal log */}
-          {(running || logs.length > 0) && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-gray-700 dark:text-gray-200 flex items-center gap-1.5">
-                  <Terminal className="w-3.5 h-3.5 text-brand-500" />
-                  <span>{stepLabel || '执行日志'}</span>
-                </span>
-                <span className="font-mono text-gray-500">{progress}%</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-gray-200 dark:bg-white/10 overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    errorMsg
-                      ? 'bg-rose-500'
-                      : succeeded
-                        ? 'bg-emerald-500'
-                        : 'bg-brand-500'
-                  }`}
-                  style={{ width: `${Math.max(4, progress)}%` }}
-                />
-              </div>
-              <div className="h-36 overflow-y-auto rounded-xl bg-gray-950 text-gray-200 p-3 font-mono text-[11px] leading-relaxed border border-gray-800">
-                {logs.map((line, i) => (
-                  <div key={`${i}-${line.slice(0, 12)}`} className="break-all">
-                    {line}
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-900 dark:text-white">
+                    <Cloud className="w-3.5 h-3.5 text-brand-500" />
+                    <span>极速云端核心</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-600 dark:text-brand-400">
+                      推荐 · ~25秒
+                    </span>
                   </div>
-                ))}
-                <div ref={logEndRef} />
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                    仅安装轻量依赖（~25MB），完成后直接填入 MinerU API Token 即可使用。
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={bootstrapping}
+                  onClick={() => setInstallLocalOnBootstrap(true)}
+                  className={`p-3 rounded-xl border text-left transition ${
+                    installLocalOnBootstrap
+                      ? 'border-brand-500 bg-brand-500/[0.08]'
+                      : 'border-gray-200 dark:border-surface-border hover:bg-gray-50 dark:hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-900 dark:text-white">
+                    <Cpu className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>完整本地 GPU 环境</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                    同时安装本地 <code className="font-mono">mineru</code> 引擎包（适合 RTX / Mac 离线免费解析）。
+                  </p>
+                </button>
               </div>
+
+              {/* Mirror selector */}
+              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border">
+                <span className="text-xs text-gray-700 dark:text-gray-300">
+                  PyPI 下载源
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'cn', label: '清华镜像（国内快）' },
+                      { id: 'pypi', label: '官方 PyPI' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={bootstrapping}
+                      onClick={() => setMirror(opt.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
+                        mirror === opt.id
+                          ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900'
+                          : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200/60 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Live progress & terminal */}
+              {(bootstrapping || logs.length > 0) && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-gray-700 dark:text-gray-200 flex items-center gap-1.5">
+                      <Terminal className="w-3.5 h-3.5 text-brand-500" />
+                      <span>{stepLabel || '安装进度'}</span>
+                    </span>
+                    <span className="font-mono text-gray-500">{progress}%</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-gray-200 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        errorMsg ? 'bg-rose-500' : 'bg-brand-500'
+                      }`}
+                      style={{ width: `${Math.max(4, progress)}%` }}
+                    />
+                  </div>
+                  <div className="h-32 overflow-y-auto rounded-xl bg-gray-950 text-gray-200 p-3 font-mono text-[11px] leading-relaxed border border-gray-800">
+                    {logs.map((line, i) => (
+                      <div key={`${i}-${line.slice(0, 12)}`} className="break-all">
+                        {line}
+                      </div>
+                    ))}
+                    <div ref={logEndRef} />
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            /* Step 2: Choose Cloud API Token OR Local GPU */
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                <span>
+                  基础运行环境已就绪！请选择你偏好的解析方式，保存后即可拖入 PDF 开始解析：
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEngineChoice('cloud');
+                    setErrorMsg(null);
+                  }}
+                  className={`p-3.5 rounded-xl border text-left transition ${
+                    engineChoice === 'cloud'
+                      ? 'border-brand-500 bg-brand-500/[0.08]'
+                      : 'border-gray-200 dark:border-surface-border hover:bg-gray-50 dark:hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-900 dark:text-white">
+                    <Cloud className="w-4 h-4 text-brand-500" />
+                    <span>云端 MinerU API</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-600 dark:text-brand-400">
+                      最省心
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5 leading-relaxed">
+                    填入官方 Token 立即使用，免下载本地大模型，自动并发处理 200+ 页超长文档。
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEngineChoice('local');
+                    setErrorMsg(null);
+                  }}
+                  className={`p-3.5 rounded-xl border text-left transition ${
+                    engineChoice === 'local'
+                      ? 'border-brand-500 bg-brand-500/[0.08]'
+                      : 'border-gray-200 dark:border-surface-border hover:bg-gray-50 dark:hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-900 dark:text-white">
+                    <Cpu className="w-4 h-4 text-emerald-500" />
+                    <span>本地 GPU 离线解析</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5 leading-relaxed">
+                    数据完全不出本机，免费无页数额度限制（推荐独立显卡或 Apple Silicon）。
+                  </p>
+                </button>
+              </div>
+
+              {engineChoice === 'cloud' ? (
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200 dark:border-surface-border space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-brand-500" />
+                      <span>MinerU 官方 API Token</span>
+                    </label>
+                    <a
+                      href="https://mineru.net/apiManage/token"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>前往 mineru.net 免费申请 Token</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  <input
+                    type="password"
+                    value={apiToken}
+                    onChange={(e) => setApiToken(e.target.value)}
+                    placeholder="粘贴你的 MinerU API Bearer Token（eyJ...）"
+                    className="w-full rounded-xl bg-white dark:bg-black/30 border border-gray-200 dark:border-surface-border px-3 py-2 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                  />
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                    Token 仅保存在本机配置文件 <code className="font-mono">~/.mineru-studio/config.json</code> 中，绝不上传至任何第三方服务器。
+                  </p>
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200 dark:border-surface-border space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-gray-800 dark:text-gray-200">
+                      本地 MinerU 4.5 引擎状态
+                    </span>
+                    <span
+                      className={`font-mono text-[11px] px-2 py-0.5 rounded ${
+                        health?.mode === 'real' || status?.mineruInstalled
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {health?.mode === 'real' || status?.mineruInstalled
+                        ? '已安装'
+                        : '尚未安装 mineru 包'}
+                    </span>
+                  </div>
+
+                  {!(health?.mode === 'real' || status?.mineruInstalled) ? (
+                    <div className="space-y-2">
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                        当前仅安装了轻量核心。点击下方按钮将通过 <code className="font-mono">uv</code> 自动安装本地 <code className="font-mono">mineru</code> 推理引擎：
+                      </p>
+                      <button
+                        type="button"
+                        disabled={bootstrapping}
+                        onClick={() => {
+                          setStep(1);
+                          setInstallLocalOnBootstrap(true);
+                          void handleBootstrap(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium inline-flex items-center gap-1.5 transition"
+                      >
+                        <Rocket className="w-3.5 h-3.5" />
+                        <span>一键安装本地 MinerU 引擎</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                        首次离线解析前，建议先下载 Standard 档位模型权重：
+                      </span>
+                      <button
+                        type="button"
+                        disabled={downloadingModels}
+                        onClick={() => void handleTriggerLocalModels()}
+                        className="px-2.5 py-1.5 rounded-lg bg-brand-500/15 hover:bg-brand-500 hover:text-white text-brand-600 dark:text-brand-400 text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition"
+                      >
+                        {downloadingModels ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <CloudDownload className="w-3 h-3" />
+                        )}
+                        <span>下载模型 (ModelScope)</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -337,61 +615,74 @@ export function OnboardingModal() {
               {errorMsg}
             </div>
           )}
-
-          {succeeded && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
-              <span>
-                环境已就绪！如需配置云端 API Token 或下载本地模型，可直接前往「解析配置」。
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  setSettingsOpen(true);
-                }}
-                className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-medium transition"
-              >
-                去配置引擎
-              </button>
-            </div>
-          )}
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-gray-200 dark:border-surface-border flex items-center justify-between gap-3">
+        <div className="px-6 py-3.5 border-t border-gray-200 dark:border-surface-border flex items-center justify-between gap-3 bg-gray-50/70 dark:bg-black/20">
           <button
             type="button"
-            disabled={running}
-            onClick={() => setOpen(false)}
-            className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 disabled:opacity-40 transition"
+            disabled={bootstrapping}
+            onClick={markOnboardedAndClose}
+            className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-200/60 dark:hover:bg-white/5 disabled:opacity-40 transition"
           >
-            {succeeded ? '开始使用' : '稍后配置'}
+            先随便看看（跳过引导）
           </button>
 
-          <button
-            type="button"
-            disabled={running}
-            onClick={() => void handleBootstrap()}
-            className="px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
-          >
-            {running ? (
-              <>
+          {step === 1 ? (
+            <div className="flex items-center gap-2">
+              {isSidecarReady && (
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="px-3.5 py-2 rounded-xl border border-gray-200 dark:border-surface-border text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 transition"
+                >
+                  下一步：配置引擎
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={bootstrapping}
+                onClick={() => void handleBootstrap(installLocalOnBootstrap)}
+                className="px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 dark:bg-white dark:hover:bg-gray-200 disabled:opacity-50 text-white dark:text-gray-900 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
+              >
+                {bootstrapping ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>正在自动初始化...</span>
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="w-3.5 h-3.5" />
+                    <span>
+                      {isSidecarReady ? '重新验证 / 补装环境' : '一键自动初始化环境'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={savingEngine || bootstrapping}
+              onClick={() =>
+                engineChoice === 'cloud'
+                  ? void handleSaveCloudEngine()
+                  : void handleUseLocalEngine()
+              }
+              className="px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 dark:bg-white dark:hover:bg-gray-200 disabled:opacity-50 text-white dark:text-gray-900 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
+            >
+              {savingEngine ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>正在自动配置...</span>
-              </>
-            ) : (
-              <>
-                <Rocket className="w-3.5 h-3.5" />
-                <span>
-                  {status?.venvReady
-                    ? mode === 'local' && !status.mineruInstalled
-                      ? '补充安装本地 MinerU'
-                      : '重新验证 / 修复环境'
-                    : '一键自动初始化环境'}
-                </span>
-              </>
-            )}
-          </button>
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {engineChoice === 'cloud'
+                  ? '保存 Token 并开始使用'
+                  : '启用本地引擎并开始使用'}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </div>

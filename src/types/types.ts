@@ -100,7 +100,7 @@ export interface SidecarHealth {
 
 export interface SidecarInfo {
   baseUrl: string;
-  status: 'starting' | 'ready' | 'error';
+  status: 'starting' | 'ready' | 'needs_setup' | 'error';
   message?: string;
 }
 
