@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
+  BookOpen,
   Braces,
   ChevronDown,
   ChevronUp,
@@ -12,15 +13,18 @@ import {
   FileText,
   FolderArchive,
   FolderOpen,
+  Globe,
   Languages,
   Loader2,
   Search,
+  Send,
   Sparkles,
   X,
 } from 'lucide-react';
 import type { ExportFormat } from '@/services/api';
 import { openInFileManager } from '@/services/tauri';
 import { type PreviewTab, useAppStore } from '@/store/useAppStore';
+import type { PublishTarget } from '@/types/types';
 import { AiAssistantView } from './AiAssistantView';
 import { BlockRenderer } from './BlockRenderer';
 import { CodeView } from './CodeView';
@@ -58,6 +62,7 @@ export function PreviewPane() {
   } = useAppStore();
 
   const [exportOpen, setExportOpen] = useState(false);
+  const [publishingTarget, setPublishingTarget] = useState<PublishTarget | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCursor, setSearchCursor] = useState(0);
@@ -216,17 +221,51 @@ export function PreviewPane() {
           ? `${stem}.md`
           : format === 'md_embedded'
             ? `${stem}_self_contained.md`
-            : format === 'rag_jsonl'
-              ? `${stem}_rag.jsonl`
-              : format === 'json'
-                ? `${stem}.json`
-                : `${stem}_prismdoc.zip`;
+            : format === 'bilingual_md'
+              ? `${stem}_bilingual.md`
+              : format === 'bilingual_html'
+                ? `${stem}_bilingual.html`
+                : format === 'docx'
+                  ? `${stem}.docx`
+                  : format === 'rag_jsonl'
+                    ? `${stem}_rag.jsonl`
+                    : format === 'json'
+                      ? `${stem}.json`
+                      : `${stem}_prismdoc.zip`;
       triggerBlobDownload(blob, filename);
       showToast(`已导出 ${filename}`);
     } catch (err) {
       showToast(
         `导出失败：${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+  };
+
+  const handlePublish = async (target: PublishTarget) => {
+    setExportOpen(false);
+    if (!activeTask || !activeDoc || !apiClient) {
+      showToast('请先选择一个已解析完成的文档');
+      return;
+    }
+    const cfg = useAppStore.getState().config;
+    setPublishingTarget(target);
+    try {
+      const res = await apiClient.publishTask(activeTask.id, {
+        target,
+        includeBilingual: true,
+        uploadImages: Boolean(cfg?.imageHostEnabled),
+      });
+      showToast(
+        res.uploadedImages > 0
+          ? `${res.message}（已上传 ${res.uploadedImages} 张图床图片）`
+          : res.message,
+      );
+    } catch (err) {
+      showToast(
+        `推送失败：${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setPublishingTarget(null);
     }
   };
 
@@ -338,46 +377,100 @@ export function PreviewPane() {
             </button>
 
             {exportOpen && activeDoc && (
-              <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-white dark:bg-surface-elevated border border-gray-200 dark:border-surface-border shadow-xl py-1.5 z-40">
+              <div className="absolute right-0 mt-1.5 w-60 rounded-xl bg-white dark:bg-surface-elevated border border-gray-200 dark:border-surface-border shadow-xl py-1.5 z-40 max-h-[75vh] overflow-y-auto">
+                <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                  导出文档
+                </div>
                 <button
                   onClick={() => void handleExport('md')}
-                  className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
                 >
                   <FileText className="w-3.5 h-3.5 text-brand-500 shrink-0" />
                   <span>导出 Markdown (.md)</span>
                 </button>
                 <button
                   onClick={() => void handleExport('md_embedded')}
-                  className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
                 >
                   <FileCode className="w-3.5 h-3.5 text-sky-500 shrink-0" />
                   <span>单文件自包含 MD (内联图片)</span>
                 </button>
                 <button
+                  onClick={() => void handleExport('bilingual_md')}
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                >
+                  <Languages className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <span>导出双语对照 MD (.md)</span>
+                </button>
+                <button
+                  onClick={() => void handleExport('bilingual_html')}
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                >
+                  <Globe className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+                  <span>导出双语网页 (.html)</span>
+                </button>
+                <button
+                  onClick={() => void handleExport('docx')}
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                  <span>导出 Word 文档 (.docx)</span>
+                </button>
+                <button
                   onClick={() => void handleExport('rag_jsonl')}
-                  className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
                 >
                   <Database className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   <span>导出 RAG 切片 (.jsonl)</span>
                 </button>
                 <button
                   onClick={() => void handleExport('json')}
-                  className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
                 >
                   <Braces className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                   <span>导出结构化 JSON</span>
                 </button>
-                <div className="my-1 border-t border-gray-100 dark:border-surface-border" />
                 <button
                   onClick={() => void handleExport('zip')}
-                  className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
                 >
                   <FolderArchive className="w-3.5 h-3.5 text-teal-500 shrink-0" />
                   <span>打包图片与 MD (.zip)</span>
                 </button>
+
+                <div className="my-1 border-t border-gray-100 dark:border-surface-border" />
+                <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                  直推笔记与知识库
+                </div>
+                <button
+                  disabled={publishingTarget !== null}
+                  onClick={() => void handlePublish('obsidian')}
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 disabled:opacity-50 flex items-center gap-2 transition"
+                >
+                  <Send className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>写入 Obsidian Vault</span>
+                </button>
+                <button
+                  disabled={publishingTarget !== null}
+                  onClick={() => void handlePublish('notion')}
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 disabled:opacity-50 flex items-center gap-2 transition"
+                >
+                  <Send className="w-3.5 h-3.5 text-gray-500 dark:text-gray-300 shrink-0" />
+                  <span>发布至 Notion 页面</span>
+                </button>
+                <button
+                  disabled={publishingTarget !== null}
+                  onClick={() => void handlePublish('feishu')}
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 disabled:opacity-50 flex items-center gap-2 transition"
+                >
+                  <Send className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                  <span>推送至飞书群机器人</span>
+                </button>
+
+                <div className="my-1 border-t border-gray-100 dark:border-surface-border" />
                 <button
                   onClick={() => void handleOpenOutputDir()}
-                  className="w-full px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
+                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 transition"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                   <span>打开输出目录</span>

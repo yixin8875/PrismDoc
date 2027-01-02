@@ -24,6 +24,20 @@ class ParseConfig(BaseModel):
     ai_base_url: str = Field(default="https://api.openai.com/v1", alias="aiBaseUrl")
     ai_api_key: Optional[str] = Field(default=None, alias="aiApiKey")
     ai_model: str = Field(default="gpt-4o-mini", alias="aiModel")
+    # v0.3.0: Knowledge base direct push & S3/R2/OSS image hosting
+    obsidian_vault_dir: str = Field(default="", alias="obsidianVaultDir")
+    obsidian_subfolder: str = Field(default="PrismDoc", alias="obsidianSubfolder")
+    notion_api_key: Optional[str] = Field(default=None, alias="notionApiKey")
+    notion_parent_page_id: Optional[str] = Field(default=None, alias="notionParentPageId")
+    feishu_webhook_url: Optional[str] = Field(default=None, alias="feishuWebhookUrl")
+    feishu_webhook_secret: Optional[str] = Field(default=None, alias="feishuWebhookSecret")
+    image_host_enabled: bool = Field(default=False, alias="imageHostEnabled")
+    image_host_endpoint: str = Field(default="", alias="imageHostEndpoint")
+    image_host_bucket: str = Field(default="", alias="imageHostBucket")
+    image_host_region: str = Field(default="auto", alias="imageHostRegion")
+    image_host_access_key: Optional[str] = Field(default=None, alias="imageHostAccessKey")
+    image_host_secret_key: Optional[str] = Field(default=None, alias="imageHostSecretKey")
+    image_host_public_url: str = Field(default="", alias="imageHostPublicUrl")
     enable_formula: bool = Field(default=True, alias="enableFormula")
     enable_table: bool = Field(default=True, alias="enableTable")
     extract_images: bool = Field(default=True, alias="extractImages")
@@ -211,5 +225,51 @@ class TranslateBlocksResponse(BaseModel):
     skipped_count: int = Field(alias="skippedCount")
     total_candidates: int = Field(alias="totalCandidates")
     blocks: list[ParsedBlock]
+
+    model_config = {"populate_by_name": True}
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatCitation(BaseModel):
+    block_id: str = Field(alias="blockId")
+    page_index: int = Field(alias="pageIndex")
+    block_type: BlockType = Field(alias="blockType")
+    snippet: str
+
+    model_config = {"populate_by_name": True}
+
+
+class AiChatRequest(BaseModel):
+    messages: list[ChatMessage]
+
+
+class AiChatResponse(BaseModel):
+    model: str
+    reply: str
+    citations: list[ChatCitation]
+    truncated: bool = False
+
+
+PublishTarget = Literal["obsidian", "notion", "feishu"]
+
+
+class PublishRequest(BaseModel):
+    target: PublishTarget
+    include_bilingual: bool = Field(default=True, alias="includeBilingual")
+    upload_images: bool = Field(default=False, alias="uploadImages")
+
+    model_config = {"populate_by_name": True}
+
+
+class PublishResponse(BaseModel):
+    target: PublishTarget
+    message: str
+    url: Optional[str] = None
+    file_path: Optional[str] = Field(default=None, alias="filePath")
+    uploaded_images: int = Field(default=0, alias="uploadedImages")
 
     model_config = {"populate_by_name": True}

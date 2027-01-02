@@ -69,12 +69,13 @@
 
 ### 3. 面向 RAG 知识库与自动化工作流
 - **全格式导出**：
-  - 标准 Markdown (`.md`) & 结构化 JSON (`.json`)
-  - **单文件自包含 Markdown**：图片自动 Base64 内联，直接粘贴至 Obsidian / Notion / 飞书
+  - 标准 Markdown (`.md`)、结构化 JSON (`.json`) 与 **原生可编辑 Word 文档 (`.docx`)**（自动转换插图、原生表格与双语段落）
+  - **单文件自包含 Markdown**（图片 Base64 内联）、**双语对照 Markdown (`.md`)** 与 **可打印自包含双语网页 (`.html`)**
   - **RAG 语义切片 (`.jsonl`)**：按标题层级自动切分并附带 `section_path`、页码与 BBox 坐标，直连 Dify / RAGFlow / 向量库
   - **ZIP 资源包** 与 **多选批量导出**
+- **笔记软件直推与图床（Obsidian / Notion / 飞书 / S3·R2·OSS）**：一键写入本地 Obsidian Vault（含 YAML Frontmatter 与图片资源）、创建 Notion 页面或推送飞书群机器人卡片，支持配置 S3 / Cloudflare R2 / 阿里云 OSS 图床自动上传插图。
 - **目录监听（Watch Folder）**：指定本地文件夹，新拖入的 PDF/图片自动入队解析并归档。
-- **AI 洞察标签页**：一键生成文档精读摘要、中英全文翻译、JSON 结构化信息抽取与自由问答。
+- **多轮 Chat with PDF（原图 BBox 精准溯源）**：兼容 OpenAI / DeepSeek / Ollama 的多轮伴读对话，AI 回答自动标注 `[P页码 · #区块ID]` 引用胶囊，悬浮或点击直接高亮原图 PDF 对应红框。
 
 ### 4. MCP Server 集成
 PrismDoc 内置零依赖本地 `stdio` **MCP Server**（[`python-sidecar/mcp_server.py`](python-sidecar/mcp_server.py)），可直接让 **Claude Desktop / Cursor / 本地 AI Agent** 检索和读取你已解析的全部文档：

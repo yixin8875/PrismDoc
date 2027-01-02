@@ -3,7 +3,17 @@ import re
 from typing import Optional
 import httpx
 
-from .schemas import AiAction, AiProcessResponse, ParseConfig, ParsedBlock, ParsedDocument, TaskItem
+from .schemas import (
+    AiAction,
+    AiChatResponse,
+    AiProcessResponse,
+    ChatCitation,
+    ChatMessage,
+    ParseConfig,
+    ParsedBlock,
+    ParsedDocument,
+    TaskItem,
+)
 
 MAX_CONTEXT_CHARS = 32000
 MAX_TRANSLATE_BATCH_BLOCKS = 10
@@ -280,3 +290,103 @@ def translate_document_blocks(
                 all_translations[blk.id] = mapping[blk.id]
 
     return all_translations, len(all_translations), skipped, len(candidates), model
+
+
+def _build_indexed_block_catalog(doc: ParsedDocument) -> tuple[str, bool]:
+    """Format parsed blocks with explicit [P{page} · #{block_id}] anchors for citation grounding."""
+    if not doc.blocks:
+        return _prepare_context(doc.full_markdown)
+
+    lines: list[str] = []
+    total_chars = 0
+    truncated = False
+    for blk in doc.blocks:
+        content = blk.content.strip()
+        if not content:
+            continue
+        entry = f"[P{blk.page_index} · #{blk.id} | {blk.type}]\n{content}"
+        if total_chars + len(entry) + 2 > MAX_CONTEXT_CHARS:
+            truncated = True
+            break
+        lines.append(entry)
+        total_chars += len(entry) + 2
+
+    if truncated:
+        lines.append(f"... [后续区块因上下文长度上限已截断，文档共 {len(doc.blocks)} 个区块] ...")
+    return "\n\n".join(lines), truncated
+
+
+def extract_citations_from_reply(reply: str, doc: ParsedDocument) -> list[ChatCitation]:
+    """Resolve inline citation tags like [P3 · #b_012] or [#b_012] back to real ParsedBlocks."""
+    if not doc.blocks:
+        return []
+
+    block_by_id = {b.id: b for b in doc.blocks}
+    seen: set[str] = set()
+    citations: list[ChatCitation] = []
+
+    # Match [P3 · #b_12], [P3 #b_12], [#b_12], [P3 · b_12]
+    pattern = re.compile(r"\[(?:P\d+\s*[·•,:\s-]*\s*)?#?([A-Za-z0-9_:-]+)\]")
+    for match in pattern.finditer(reply):
+        candidate_id = match.group(1)
+        blk = block_by_id.get(candidate_id)
+        if not blk or blk.id in seen:
+            continue
+        seen.add(blk.id)
+        clean_snippet = re.sub(r"\s+", " ", blk.content).strip()
+        if len(clean_snippet) > 90:
+            clean_snippet = clean_snippet[:90] + "..."
+        citations.append(
+            ChatCitation(
+                blockId=blk.id,
+                pageIndex=blk.page_index,
+                blockType=blk.type,
+                snippet=clean_snippet,
+            )
+        )
+    return citations
+
+
+def run_ai_chat(
+    task: TaskItem,
+    doc: ParsedDocument,
+    config: ParseConfig,
+    history: list[ChatMessage],
+) -> AiChatResponse:
+    """Multi-turn Chat with PDF grounded in parsed block IDs for clickable BBox citations."""
+    if not history:
+        raise ValueError("对话消息不能为空")
+
+    endpoint, headers, model = _resolve_ai_client_params(config)
+    catalog, truncated = _build_indexed_block_catalog(doc)
+
+    system_prompt = (
+        f"你是 PrismDoc 的文档伴读助手，正在帮助用户深度阅读文档《{task.file_name}》（共 {doc.page_count} 页）。\n"
+        "下面是按页码与区块编号组织的已解析文档原文，每个区块以 `[P页码 · #区块ID | 类型]` 开头。\n"
+        "回答要求：\n"
+        "1. 严格依据文档原文作答，若文档未提及请明确说明。\n"
+        "2. 凡引用文档中的观点、数据、表格或公式时，请在对应句末使用 `[P页码 · #区块ID]` 格式标明出处（例如 `[P2 · #b_005]`），以便用户一键高亮原图红框。\n"
+        "3. 数学公式请使用标准 LaTeX（$...$ 或 $$...$$），回答保持清晰、精炼。\n\n"
+        f"--- 文档区块索引 ---\n{catalog}"
+    )
+
+    api_messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    for msg in history[-12:]:
+        text = msg.content.strip()
+        if text:
+            api_messages.append({"role": msg.role, "content": text})
+
+    reply = _call_chat_completion(
+        endpoint=endpoint,
+        headers=headers,
+        model=model,
+        messages=api_messages,
+        temperature=0.3,
+    )
+    citations = extract_citations_from_reply(reply, doc)
+    return AiChatResponse(
+        model=model,
+        reply=reply,
+        citations=citations,
+        truncated=truncated,
+    )

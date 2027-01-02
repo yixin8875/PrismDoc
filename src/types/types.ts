@@ -31,6 +31,19 @@ export interface ParseConfig {
   aiBaseUrl?: string;
   aiApiKey?: string;
   aiModel?: string;
+  obsidianVaultDir?: string;
+  obsidianSubfolder?: string;
+  notionApiKey?: string;
+  notionParentPageId?: string;
+  feishuWebhookUrl?: string;
+  feishuWebhookSecret?: string;
+  imageHostEnabled?: boolean;
+  imageHostEndpoint?: string;
+  imageHostBucket?: string;
+  imageHostRegion?: string;
+  imageHostAccessKey?: string;
+  imageHostSecretKey?: string;
+  imageHostPublicUrl?: string;
   enableFormula: boolean;
   enableTable: boolean;
   extractImages: boolean;
@@ -171,4 +184,33 @@ export interface RuntimeBootstrapEvent {
   log: string;
   done: boolean;
   error?: string;
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ChatCitation {
+  blockId: string;
+  pageIndex: number;
+  blockType: BlockType;
+  snippet: string;
+}
+
+export interface AiChatResponse {
+  model: string;
+  reply: string;
+  citations: ChatCitation[];
+  truncated: boolean;
+}
+
+export type PublishTarget = 'obsidian' | 'notion' | 'feishu';
+
+export interface PublishResponse {
+  target: PublishTarget;
+  message: string;
+  url?: string;
+  filePath?: string;
+  uploadedImages: number;
 }

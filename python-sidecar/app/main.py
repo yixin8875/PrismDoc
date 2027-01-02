@@ -15,17 +15,23 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
-from .ai_service import run_ai_analysis, translate_document_blocks
+from .ai_service import run_ai_analysis, run_ai_chat, translate_document_blocks
 from .config import load_config, save_config
 from .exporters import (
     build_batch_export_zip,
+    build_bilingual_html,
+    build_bilingual_markdown,
+    build_docx_bytes,
     embed_images_as_base64,
     serialize_rag_jsonl,
 )
+from .publisher import publish_document
 from .model_manager import model_manager
 from .pdf_renderer import render_page_to_png
 from .queue_manager import TaskQueueManager
 from .schemas import (
+    AiChatRequest,
+    AiChatResponse,
     AiProcessRequest,
     AiProcessResponse,
     BatchExportRequest,
@@ -36,6 +42,8 @@ from .schemas import (
     ModelsStatusResponse,
     ParseConfig,
     ParsedDocument,
+    PublishRequest,
+    PublishResponse,
     RetryTaskRequest,
     SidecarHealth,
     TaskItem,
@@ -303,7 +311,16 @@ def get_task_result(task_id: str) -> ParsedDocument:
 @app.get("/api/tasks/{task_id}/export")
 def export_task(
     task_id: str,
-    format: Literal["md", "md_embedded", "rag_jsonl", "json", "zip"] = Query(default="md"),
+    format: Literal[
+        "md",
+        "md_embedded",
+        "bilingual_md",
+        "bilingual_html",
+        "docx",
+        "rag_jsonl",
+        "json",
+        "zip",
+    ] = Query(default="md"),
 ) -> Response:
     task = queue_manager.get_task(task_id)
     if not task:
@@ -331,6 +348,39 @@ def export_task(
         return Response(
             content=embedded.encode("utf-8"),
             media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
+            },
+        )
+
+    if format == "bilingual_md":
+        filename = f"{stem}_bilingual.md"
+        bi_md = build_bilingual_markdown(task, doc, out_dir, embed_images=True)
+        return Response(
+            content=bi_md.encode("utf-8"),
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
+            },
+        )
+
+    if format == "bilingual_html":
+        filename = f"{stem}_bilingual.html"
+        bi_html = build_bilingual_html(task, doc, out_dir)
+        return Response(
+            content=bi_html.encode("utf-8"),
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
+            },
+        )
+
+    if format == "docx":
+        filename = f"{stem}.docx"
+        docx_bytes = build_docx_bytes(task, doc, out_dir, include_bilingual=True)
+        return Response(
+            content=docx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             headers={
                 "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
             },
@@ -491,6 +541,54 @@ async def translate_task_blocks(
         totalCandidates=total_candidates,
         blocks=updated_doc.blocks,
     )
+
+
+@app.post("/api/tasks/{task_id}/chat", response_model=AiChatResponse)
+async def chat_with_task(
+    task_id: str,
+    payload: AiChatRequest,
+) -> AiChatResponse:
+    task = queue_manager.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    doc = queue_manager.get_result(task_id)
+    if not doc:
+        raise HTTPException(status_code=409, detail="任务尚未解析完成")
+    cfg = load_config()
+    try:
+        return await asyncio.to_thread(run_ai_chat, task, doc, cfg, payload.messages)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"AI 伴读对话异常：{exc}") from exc
+
+
+@app.post("/api/tasks/{task_id}/publish", response_model=PublishResponse)
+async def publish_task_to_kb(
+    task_id: str,
+    payload: PublishRequest,
+) -> PublishResponse:
+    task = queue_manager.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    doc = queue_manager.get_result(task_id)
+    if not doc:
+        raise HTTPException(status_code=409, detail="任务尚未解析完成")
+    cfg = load_config()
+    try:
+        return await asyncio.to_thread(
+            publish_document,
+            task,
+            doc,
+            cfg,
+            payload.target,
+            payload.include_bilingual,
+            payload.upload_images,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"知识库推送异常：{exc}") from exc
 
 
 @app.get("/api/mcp/config", response_model=McpConfigResponse)

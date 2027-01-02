@@ -154,7 +154,9 @@ export function SettingsDrawer() {
     }
   };
 
-  const handleBrowse = async (field: 'outputDir' | 'modelDir' | 'watchDir') => {
+  const handleBrowse = async (
+    field: 'outputDir' | 'modelDir' | 'watchDir' | 'obsidianVaultDir',
+  ) => {
     if (!isTauriRuntime()) {
       showToast('请在桌面端使用系统目录选择器，或直接编辑路径');
       return;
@@ -770,6 +772,206 @@ export function SettingsDrawer() {
                   placeholder="API Key (Ollama 留空)"
                   className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
                 />
+              </div>
+            </div>
+          </div>
+
+          {/* 7.5 Knowledge Base Direct Push & S3/R2/OSS Image Hosting */}
+          <div className="space-y-2.5">
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+              知识库直推与图床（Obsidian / Notion / 飞书 / S3·R2）
+            </label>
+            <div className="p-3 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-2.5">
+              {/* Obsidian */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                  Obsidian 本地 Vault
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={draft.obsidianVaultDir ?? ''}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, obsidianVaultDir: e.target.value }))
+                    }
+                    placeholder="Obsidian Vault 根目录路径"
+                    className="flex-1 min-w-0 rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleBrowse('obsidianVaultDir')}
+                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-surface-border shrink-0 transition"
+                  >
+                    浏览
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={draft.obsidianSubfolder ?? 'PrismDoc'}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, obsidianSubfolder: e.target.value }))
+                  }
+                  placeholder="子目录名（默认 PrismDoc）"
+                  className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                />
+              </div>
+
+              {/* Notion */}
+              <div className="pt-2 border-t border-gray-200/70 dark:border-surface-border space-y-1.5">
+                <div className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                  Notion 页面直推
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="password"
+                    value={draft.notionApiKey ?? ''}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, notionApiKey: e.target.value }))
+                    }
+                    placeholder="Notion Integration Token"
+                    className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                  />
+                  <input
+                    type="text"
+                    value={draft.notionParentPageId ?? ''}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        notionParentPageId: e.target.value,
+                      }))
+                    }
+                    placeholder="Parent Page ID 或链接"
+                    className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                  />
+                </div>
+              </div>
+
+              {/* Feishu */}
+              <div className="pt-2 border-t border-gray-200/70 dark:border-surface-border space-y-1.5">
+                <div className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                  飞书机器人 Webhook
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={draft.feishuWebhookUrl ?? ''}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, feishuWebhookUrl: e.target.value }))
+                    }
+                    placeholder="https://open.feishu.cn/open-apis/bot/..."
+                    className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                  />
+                  <input
+                    type="password"
+                    value={draft.feishuWebhookSecret ?? ''}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        feishuWebhookSecret: e.target.value,
+                      }))
+                    }
+                    placeholder="签名密钥（可选）"
+                    className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                  />
+                </div>
+              </div>
+
+              {/* S3 / Cloudflare R2 / Aliyun OSS Image Host */}
+              <div className="pt-2 border-t border-gray-200/70 dark:border-surface-border space-y-1.5">
+                <label className="flex items-center justify-between text-[11px] font-medium text-gray-600 dark:text-gray-300 cursor-pointer">
+                  <span>启用 S3 / Cloudflare R2 / OSS 图床自动上传</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draft.imageHostEnabled)}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        imageHostEnabled: e.target.checked,
+                      }))
+                    }
+                    className="rounded border-gray-300 accent-brand-500"
+                  />
+                </label>
+                {draft.imageHostEnabled && (
+                  <div className="space-y-1.5 pt-1">
+                    <input
+                      type="text"
+                      value={draft.imageHostEndpoint ?? ''}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          imageHostEndpoint: e.target.value,
+                        }))
+                      }
+                      placeholder="S3 Endpoint (如 https://<id>.r2.cloudflarestorage.com)"
+                      className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={draft.imageHostBucket ?? ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            imageHostBucket: e.target.value,
+                          }))
+                        }
+                        placeholder="Bucket 名称"
+                        className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                      />
+                      <input
+                        type="text"
+                        value={draft.imageHostRegion ?? 'auto'}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            imageHostRegion: e.target.value,
+                          }))
+                        }
+                        placeholder="Region (R2 填 auto)"
+                        className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={draft.imageHostAccessKey ?? ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            imageHostAccessKey: e.target.value,
+                          }))
+                        }
+                        placeholder="Access Key ID"
+                        className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                      />
+                      <input
+                        type="password"
+                        value={draft.imageHostSecretKey ?? ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            imageHostSecretKey: e.target.value,
+                          }))
+                        }
+                        placeholder="Secret Access Key"
+                        className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={draft.imageHostPublicUrl ?? ''}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          imageHostPublicUrl: e.target.value,
+                        }))
+                      }
+                      placeholder="公开访问域名 CDN URL (如 https://cdn.example.com)"
+                      className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>

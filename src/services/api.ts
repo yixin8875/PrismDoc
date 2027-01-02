@@ -1,11 +1,15 @@
 import type {
   AiAction,
+  AiChatResponse,
   AiProcessResponse,
+  ChatMessage,
   GlobalSearchHit,
   McpConfigResponse,
   ModelsStatusResponse,
   ParseConfig,
   ParsedDocument,
+  PublishResponse,
+  PublishTarget,
   SidecarHealth,
   TaskItem,
   TaskStatus,
@@ -13,7 +17,15 @@ import type {
   WatchStatusResponse,
 } from '@/types/types';
 
-export type ExportFormat = 'md' | 'md_embedded' | 'rag_jsonl' | 'json' | 'zip';
+export type ExportFormat =
+  | 'md'
+  | 'md_embedded'
+  | 'bilingual_md'
+  | 'bilingual_html'
+  | 'docx'
+  | 'rag_jsonl'
+  | 'json'
+  | 'zip';
 export type BatchExportFormat = 'md' | 'md_embedded' | 'rag_jsonl' | 'json';
 
 export interface TaskProgressEvent {
@@ -218,6 +230,36 @@ export class SidecarApiClient {
   ): Promise<TranslateBlocksResponse> {
     return this.request<TranslateBlocksResponse>(
       `/api/tasks/${encodeURIComponent(taskId)}/translate-blocks`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  async chatWithTask(
+    taskId: string,
+    messages: ChatMessage[],
+  ): Promise<AiChatResponse> {
+    return this.request<AiChatResponse>(
+      `/api/tasks/${encodeURIComponent(taskId)}/chat`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ messages }),
+      },
+    );
+  }
+
+  async publishTask(
+    taskId: string,
+    payload: {
+      target: PublishTarget;
+      includeBilingual?: boolean;
+      uploadImages?: boolean;
+    },
+  ): Promise<PublishResponse> {
+    return this.request<PublishResponse>(
+      `/api/tasks/${encodeURIComponent(taskId)}/publish`,
       {
         method: 'POST',
         body: JSON.stringify(payload),

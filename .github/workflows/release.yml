@@ -55,10 +55,10 @@ jobs:
           releaseBody: |
             ## PrismDoc Release
 
-            - **首次启动 `uv` 零配置环境引导**：干净电脑安装后自动下载独立 `uv`、创建隔离 Python 3.12 环境并安装 Sidecar（可选本地 MinerU 引擎），支持清华镜像加速与实时日志
-            - **Block 级双语对照翻译（保留原图 BBox 联动）**：支持按当前页或全文批量翻译，原文与译文同框对照并保持与原图红框的精确双向高亮定位
-            - **应用内自动更新**：支持 Windows / macOS 静默检查与一键在线升级
-            - **全能解析工作台**：本地 MinerU 4.5 GPU 推理 + 远程 MinerU API（并发 ≤200 页自动分片与断点续传）、跨文档全文检索、RAG JSONL / 自包含单文件 MD 导出、AI 洞察与本地 MCP Server
+            - **多轮 Chat with PDF（带原图 BBox 精准溯源）**：升级 AI 洞察为多轮伴读对话，AI 回答自动附带 `[P页码 · #区块ID]` 引用胶囊，悬浮或点击直达原图 PDF 红框
+            - **双语对照导出 & 原生 Word (`.docx`) / HTML 导出**：一键导出可编辑 Word 文档（原生表格、PNG 插图与双语译文）、双语对照 Markdown 及自包含可打印双语 HTML
+            - **笔记直推 & S3/R2/OSS 图床**：一键写入本地 Obsidian Vault、创建 Notion 页面、推送飞书群机器人卡片，可选配 S3 / Cloudflare R2 / OSS 自动图床
+            - **全栈文档解析能力**：本地 MinerU 4.5 GPU + 远程 ≤200 页并发断点续传、首次启动 `uv` 零配置引导、本地 MCP Server 与 Ed25519 签名自动更新
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
