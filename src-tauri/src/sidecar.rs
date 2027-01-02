@@ -188,12 +188,14 @@ impl SidecarManager {
                 .unwrap_or_else(|| project_root.join("python-sidecar"));
 
             let mut cmd = Command::new(&python_bin);
+            let model_dir = effective_model_dir();
             cmd.arg(&script_path)
                 .arg("--port")
                 .arg(port.to_string())
                 .current_dir(&sidecar_dir)
                 .env("PYTHONUNBUFFERED", "1")
-                .env("MINERU_MODEL_DIR", effective_model_dir())
+                .env("MINERU_MODEL_DIR", &model_dir)
+                .env("MINERU_MODEL_BASE_DIR", &model_dir)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
 
@@ -725,6 +727,90 @@ fn run_streaming_command(
     Ok(())
 }
 
+fn mirror_candidates(mirror: &str) -> Vec<(&'static str, Option<&'static str>)> {
+    if mirror.eq_ignore_ascii_case("cn") {
+        vec![
+            ("阿里云镜像", Some("https://mirrors.aliyun.com/pypi/simple")),
+            ("腾讯云镜像", Some("https://mirrors.cloud.tencent.com/pypi/simple")),
+            ("清华镜像", Some("https://pypi.tuna.tsinghua.edu.cn/simple")),
+            ("官方 PyPI", None),
+        ]
+    } else {
+        vec![
+            ("官方 PyPI", None),
+            ("阿里云镜像", Some("https://mirrors.aliyun.com/pypi/simple")),
+            ("腾讯云镜像", Some("https://mirrors.cloud.tencent.com/pypi/simple")),
+        ]
+    }
+}
+
+fn run_uv_pip_install_with_fallback(
+    app: &AppHandle,
+    step: &str,
+    progress: u8,
+    uv_bin: &Path,
+    venv_python: &Path,
+    extra_args: &[&str],
+    mirror: &str,
+) -> Result<(), String> {
+    let candidates = mirror_candidates(mirror);
+    let mut last_err = String::new();
+
+    for (idx, (label, index_url)) in candidates.iter().enumerate() {
+        emit_bootstrap(
+            app,
+            step,
+            progress,
+            format!(
+                "正在使用 [{}] 下载依赖 ({}/{})...",
+                label,
+                idx + 1,
+                candidates.len()
+            ),
+            false,
+            None,
+        );
+
+        let mut cmd = Command::new(uv_bin);
+        cmd.args(["pip", "install", "--python"])
+            .arg(venv_python)
+            .args(extra_args);
+        if let Some(url) = index_url {
+            cmd.args(["--index-url", url]);
+        }
+
+        match run_streaming_command(app, step, progress, cmd) {
+            Ok(()) => {
+                emit_bootstrap(
+                    app,
+                    step,
+                    progress,
+                    format!("✓ 已通过 [{}] 完成安装", label),
+                    false,
+                    None,
+                );
+                return Ok(());
+            }
+            Err(e) => {
+                last_err = format!("[{}] {}", label, e);
+                if idx + 1 < candidates.len() {
+                    let next_label = candidates[idx + 1].0;
+                    emit_bootstrap(
+                        app,
+                        step,
+                        progress,
+                        format!("⚠ [{}] 访问失败，正在自动切换至 [{}] 重试...", label, next_label),
+                        false,
+                        None,
+                    );
+                }
+            }
+        }
+    }
+
+    Err(last_err)
+}
+
 pub fn bootstrap_python_env(
     app: &AppHandle,
     manager: &SidecarManager,
@@ -887,69 +973,91 @@ pub fn bootstrap_python_env(
         return Err(msg);
     }
 
-    // Step 3: Install lightweight Sidecar core packages (WITHOUT heavy mineru unless requested!)
+    // Step 3: Install lightweight Sidecar core packages (with automatic mirror fallback)
     let use_cn_mirror = mirror.eq_ignore_ascii_case("cn");
     emit_bootstrap(
         app,
         "安装轻量 Sidecar 核心依赖",
         58,
         if use_cn_mirror {
-            "正在通过清华镜像源安装 FastAPI / pypdf / httpx / python-docx 等轻量核心依赖（约 20–30 秒）..."
+            "正在通过国内加速源（阿里云/腾讯云自动切换）安装 FastAPI / pypdf / httpx / python-docx 等核心依赖..."
         } else {
-            "正在从官方 PyPI 安装 FastAPI / pypdf / httpx / python-docx 等轻量核心依赖..."
+            "正在从官方 PyPI（失败自动回退镜像）安装 FastAPI / pypdf / httpx / python-docx 等核心依赖..."
         },
         false,
         None,
     );
 
-    let mut pip_cmd = Command::new(&uv_bin);
-    pip_cmd
-        .args(["pip", "install", "--python"])
-        .arg(&venv_python)
-        .args([
-            "fastapi>=0.115.0,<1.0.0",
-            "uvicorn[standard]>=0.32.0,<1.0.0",
-            "pydantic>=2.9.0,<3.0.0",
-            "pypdfium2>=4.30.0",
-            "Pillow>=10.4.0",
-            "pypdf>=5.0.0",
-            "httpx>=0.27.0",
-            "python-docx>=1.1.2",
-        ]);
-    if use_cn_mirror {
-        pip_cmd.args(["--index-url", "https://pypi.tuna.tsinghua.edu.cn/simple"]);
-    }
-    if let Err(e) = run_streaming_command(app, "安装轻量 Sidecar 核心依赖", 72, pip_cmd) {
-        let msg = format!("安装 Sidecar 核心依赖失败: {}", e);
+    let core_pkgs = [
+        "fastapi>=0.115.0,<1.0.0",
+        "uvicorn[standard]>=0.32.0,<1.0.0",
+        "pydantic>=2.9.0,<3.0.0",
+        "pypdfium2>=4.30.0",
+        "Pillow>=10.4.0",
+        "pypdf>=5.0.0",
+        "httpx>=0.27.0",
+        "python-docx>=1.1.2",
+    ];
+    if let Err(e) = run_uv_pip_install_with_fallback(
+        app,
+        "安装轻量 Sidecar 核心依赖",
+        72,
+        &uv_bin,
+        &venv_python,
+        &core_pkgs,
+        mirror,
+    ) {
+        let msg = format!("安装 Sidecar 核心依赖失败（已尝试所有备用源）: {}", e);
         emit_bootstrap(app, "安装轻量 Sidecar 核心依赖", 72, &msg, true, Some(msg.clone()));
         return Err(msg);
     }
 
-    // Step 4: Optionally install local MinerU engine
+    // Step 4: Optionally install local MinerU engine (strict verification — never report false success!)
+    let mut mineru_install_error: Option<String> = None;
     if install_mineru {
         emit_bootstrap(
             app,
             "安装本地 MinerU 推理引擎",
             80,
-            "正在安装 mineru 本地引擎包（首次下载可能需要 1–3 分钟）...",
+            "正在安装 mineru>=4.0,<5 本地引擎包（支持多源自动切换，首次下载约 1–3 分钟）...",
             false,
             None,
         );
-        let mut mineru_cmd = Command::new(&uv_bin);
-        mineru_cmd
-            .args(["pip", "install", "--python"])
-            .arg(&venv_python)
-            .args(["-U", "mineru>=4.0,<5"]);
-        if use_cn_mirror {
-            mineru_cmd.args(["--index-url", "https://pypi.tuna.tsinghua.edu.cn/simple"]);
-        }
-        if let Err(e) = run_streaming_command(app, "安装本地 MinerU 推理引擎", 90, mineru_cmd) {
-            let msg = format!("安装本地 MinerU 失败（核心环境已就绪，可先用云端 API）: {}", e);
-            emit_bootstrap(app, "安装本地 MinerU 推理引擎", 90, &msg, false, None);
+        match run_uv_pip_install_with_fallback(
+            app,
+            "安装本地 MinerU 推理引擎",
+            88,
+            &uv_bin,
+            &venv_python,
+            &["-U", "mineru>=4.0,<5"],
+            mirror,
+        ) {
+            Ok(()) => {
+                emit_bootstrap(
+                    app,
+                    "校验本地 MinerU 推理引擎",
+                    91,
+                    "正在校验 mineru 模块是否可正常导入...",
+                    false,
+                    None,
+                );
+                if !probe_command_ok(&venv_python, &["-c", "import mineru"]) {
+                    mineru_install_error = Some(
+                        "mineru 安装命令已返回，但 Python 虚拟环境中无法导入 `mineru` 模块，请检查磁盘空间或网络后重试。"
+                            .to_string(),
+                    );
+                }
+            }
+            Err(e) => {
+                mineru_install_error = Some(format!(
+                    "安装本地 MinerU 引擎失败（已尝试所有镜像源）：{}",
+                    e
+                ));
+            }
         }
     }
 
-    // Step 5: Restart Sidecar and verify ready
+    // Step 5: Always restart Sidecar so lightweight core environment stays usable
     emit_bootstrap(
         app,
         "启动本地 Sidecar 服务",
@@ -961,12 +1069,45 @@ pub fn bootstrap_python_env(
     let sidecar_info = manager.restart();
     let final_status = inspect_runtime_status(resource_dir.as_deref());
 
+    // Never report success if the user explicitly requested MinerU installation and it failed
+    if let Some(err_msg) = mineru_install_error {
+        emit_bootstrap(
+            app,
+            "安装本地 MinerU 推理引擎失败",
+            95,
+            &err_msg,
+            true,
+            Some(err_msg.clone()),
+        );
+        return Err(err_msg);
+    }
+    if install_mineru && !final_status.mineru_installed {
+        let err_msg = "安装后检测仍未发现本地 MinerU 引擎，请检查上方日志或切换下载源后重试。".to_string();
+        emit_bootstrap(
+            app,
+            "校验本地 MinerU 推理引擎失败",
+            95,
+            &err_msg,
+            true,
+            Some(err_msg.clone()),
+        );
+        return Err(err_msg);
+    }
+
     if sidecar_info.status == "ready" {
         emit_bootstrap(
             app,
             "环境初始化完成",
             100,
-            format!("PrismDoc 运行环境已就绪 ({})", sidecar_info.base_url),
+            format!(
+                "PrismDoc 运行环境已就绪 ({}){}",
+                sidecar_info.base_url,
+                if final_status.mineru_installed {
+                    " · 本地 MinerU 引擎已安装"
+                } else {
+                    ""
+                }
+            ),
             true,
             None,
         );

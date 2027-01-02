@@ -68,12 +68,11 @@ jobs:
           tagName: v__VERSION__
           releaseName: 'PrismDoc v__VERSION__'
           releaseBody: |
-            ## PrismDoc v1.0.0 — 正式版发布
+            ## PrismDoc v1.0.1 — 本地 MinerU 安装与多镜像自动回退修复
 
-            - **全平台四端签名矩阵**：正式支持 **Windows x64 (NSIS)**、**macOS Apple Silicon (ARM64)**、**macOS Intel (x64)** 与 **Linux (AppImage / .deb)**，全部接入 Ed25519 自动在线热更新
-            - **冷启动提速与专业交互**：前端 Vite `manualChunks` 模块级按需拆包；新增 **`Ctrl+K` 全局命令面板**与**界面中 / 英双语一键切换**
-            - **内置「日志与诊断中心」**：支持查看 GPU/Python/存储占用统计、一键安全清理渲染缓存、外部 API/Webhook 连通性延迟检测、实时查看 Sidecar 日志与一键复制脱敏诊断报告
-            - **完整 AI 文档知识引擎**：本地 MinerU 4.5 GPU + 远程 ≤200 页并发分片、自定义盘符 `uv` 新手向导、局部框选重识、大纲目录树与缩略图、Block 级双语 BBox 联动、本地混合语义检索、多文档对比伴读、Word/HTML/RAG 导出、Obsidian/Notion/飞书/S3/Webhook 直连与本地 MCP Server
+            - **国内 PyPI 多镜像自动回退**：修复部分网络下清华 TUNA 源返回 `403 Forbidden` 导致 `mineru` 安装失败的问题；现优先使用 **阿里云镜像 → 腾讯云镜像 → 清华镜像 → 官方 PyPI** 自动顺序切换重试
+            - **严格安装校验（杜绝假成功）**：安装本地 MinerU 引擎后强制执行 `import mineru` 校验；任一环节失败均明确红色报错并停留在引导页，不再错误提示“环境已就绪”
+            - **模型下载路径与落地校验**：Sidecar 与模型管理器同步透传 `MINERU_MODEL_BASE_DIR`，并在 `mineru-kit models download` 返回后复核模型目录文件是否真实存在
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

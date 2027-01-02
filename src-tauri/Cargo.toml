@@ -1,6 +1,6 @@
 [package]
 name = "prismdoc"
-version = "1.0.0"
+version = "1.0.1"
 description = "PrismDoc — Local & Cloud AI Document Layout Parser"
 authors = ["PrismDoc"]
 edition = "2021"

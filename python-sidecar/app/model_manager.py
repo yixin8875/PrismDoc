@@ -101,13 +101,27 @@ class ModelManager:
         if kit_bin:
             cmd = [kit_bin, "models", "download", "--tier", tier, "--source", source]
         else:
+            try:
+                import mineru_kit  # type: ignore  # noqa: F401
+            except ImportError:
+                with self._lock:
+                    self._downloading = False
+                    self._download_message = None
+                    self._download_error = (
+                        "未检测到本地 mineru 引擎（mineru-kit 未安装），请先在「新手引导」中选择「完整本地 GPU 环境」完成安装后再下载模型。"
+                    )
+                return
             cmd = [sys.executable, "-m", "mineru_kit.cli", "models", "download", "--tier", tier, "--source", source]
 
         cfg = load_config()
+        base_dir = Path(cfg.model_dir) if cfg.model_dir else (Path.home() / ".mineru" / "models")
+        base_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         if cfg.model_dir:
             env["MINERU_MODELS_DIR"] = cfg.model_dir
             env["MINERU_MODEL_BASE_DIR"] = cfg.model_dir
+            env["HF_HOME"] = cfg.model_dir
+            env["MODELSCOPE_CACHE"] = cfg.model_dir
 
         creation_flags = 0x08000000 if os.name == "nt" else 0
         try:
@@ -139,12 +153,28 @@ class ModelManager:
                 proc.stdout.close()
 
             rc = proc.wait()
-            with self._lock:
-                self._downloading = False
-                if rc == 0:
-                    self._download_message = f"{tier} 档位模型下载完成"
-                    self._download_error = None
-                else:
+            if rc == 0:
+                expected_repos = (
+                    ["MinerU-4.5_models_onnx"]
+                    if tier == "basic"
+                    else ["MinerU-4.5_models_onnx", "MinerU2.5-Pro-2605-1.2B-GGUF"]
+                )
+                any_installed = any(_is_repo_installed(base_dir / repo) for repo in expected_repos)
+                with self._lock:
+                    self._downloading = False
+                    if any_installed:
+                        self._download_message = f"{tier} 档位模型下载完成"
+                        self._download_error = None
+                    else:
+                        tail = "\n".join(last_lines[-3:])
+                        self._download_error = (
+                            f"下载命令退出码为 0，但在模型目录 {base_dir} 中未检测到有效模型文件。"
+                            + (f"\n{tail}" if tail else "")
+                        )
+                        self._download_message = None
+            else:
+                with self._lock:
+                    self._downloading = False
                     self._download_error = "\n".join(last_lines[-3:]) or f"下载退出码 {rc}"
                     self._download_message = None
         except Exception as exc:

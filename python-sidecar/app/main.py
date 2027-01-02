@@ -152,7 +152,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="PrismDoc Sidecar",
-    version="1.0.0",
+    version="1.0.1",
     lifespan=lifespan,
 )
 

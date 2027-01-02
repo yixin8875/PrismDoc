@@ -149,7 +149,7 @@ export function OnboardingModal() {
     setProgress(5);
     setStepLabel('准备初始化...');
     setLogs([
-      `[PrismDoc] 正在自动准备 Python 3.12 隔离环境（${withLocalMineru ? '含本地 MinerU 引擎' : '轻量云端核心'}，源：${mirror === 'cn' ? '清华镜像' : '官方 PyPI'}）...`,
+      `[PrismDoc] 正在自动准备 Python 3.12 隔离环境（${withLocalMineru ? '含本地 MinerU 引擎' : '轻量云端核心'}，源：${mirror === 'cn' ? '国内加速源（阿里/腾讯自动切换）' : '官方 PyPI（失败自动回退）'}）...`,
     ]);
 
     try {
@@ -158,15 +158,35 @@ export function OnboardingModal() {
         modelDir: modelDirInput.trim() || undefined,
       });
       setStatus(next);
-      setProgress(100);
       await initSidecar();
-      showToast('基础运行环境已就绪，请配置解析引擎');
+
+      if (withLocalMineru && !next.mineruInstalled) {
+        const msg =
+          '本地 MinerU 引擎未能完成安装，请查看上方日志或切换 PyPI 下载源后重试（轻量核心环境已可用，可先点击「下一步」使用云端 API）。';
+        setErrorMsg(msg);
+        showToast('本地 MinerU 安装未完成，请查看错误提示');
+        return;
+      }
+
+      setProgress(100);
+      showToast(
+        withLocalMineru
+          ? '本地 MinerU 引擎与运行环境已安装就绪！'
+          : '基础运行环境已就绪，请配置解析引擎',
+      );
       setStep(2);
       if (withLocalMineru) {
         setEngineChoice('local');
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
+      try {
+        const latest = await getRuntimeStatus();
+        setStatus(latest);
+        await initSidecar();
+      } catch {
+        // Ignore secondary refresh error
+      }
     } finally {
       setBootstrapping(false);
     }
@@ -510,7 +530,7 @@ export function OnboardingModal() {
                 <div className="flex items-center gap-1.5">
                   {(
                     [
-                      { id: 'cn', label: '清华镜像（国内快）' },
+                      { id: 'cn', label: '国内镜像（自动回退）' },
                       { id: 'pypi', label: '官方 PyPI' },
                     ] as const
                   ).map((opt) => (
