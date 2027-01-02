@@ -10,11 +10,13 @@ import {
   HardDrive,
   Info,
   Loader2,
+  Plus,
   RefreshCw,
   Rocket,
   SlidersHorizontal,
   Sparkles,
   Terminal,
+  Trash2,
   Workflow,
   Wrench,
   X,
@@ -201,6 +203,11 @@ export function SettingsDrawer() {
   const [modelSource, setModelSource] = useState<'modelscope' | 'huggingface'>(
     'modelscope',
   );
+  const [newTplName, setNewTplName] = useState('');
+  const [newTplFormat, setNewTplFormat] = useState<'markdown' | 'json'>(
+    'markdown',
+  );
+  const [newTplPrompt, setNewTplPrompt] = useState('');
 
   const fetchSidecarMeta = useCallback(async () => {
     if (!apiClient) return;
@@ -905,6 +912,110 @@ export function SettingsDrawer() {
                     </div>
                   </div>
                 </div>
+
+                {/* Custom Prompt Template Library */}
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-3">
+                  <div className="text-xs font-semibold text-gray-800 dark:text-gray-200">
+                    自定义 Prompt 模板库（支持 AI 洞察一键调用与自动化流水线）
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {(draft.aiTemplates ?? []).map((tpl) => (
+                      <div
+                        key={tpl.id}
+                        className="p-2.5 rounded-lg bg-white dark:bg-black/25 border border-gray-200/80 dark:border-surface-border flex items-start justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-medium text-gray-800 dark:text-gray-100">
+                            <span>{tpl.name}</span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-gray-500">
+                              {tpl.outputFormat.toUpperCase()}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 line-clamp-2 mt-0.5">
+                            {tpl.prompt}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft((p) => ({
+                              ...p,
+                              aiTemplates: (p.aiTemplates ?? []).filter(
+                                (x) => x.id !== tpl.id,
+                              ),
+                            }))
+                          }
+                          className="p-1 rounded text-gray-400 hover:text-rose-500 hover:bg-rose-500/10 shrink-0 transition"
+                          title="删除模板"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-2 border-t border-gray-200/70 dark:border-surface-border space-y-2">
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={newTplName}
+                        onChange={(e) => setNewTplName(e.target.value)}
+                        placeholder="新模板名称（如：会议纪要）"
+                        className="col-span-2 rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs"
+                      />
+                      <select
+                        value={newTplFormat}
+                        onChange={(e) =>
+                          setNewTplFormat(e.target.value as 'markdown' | 'json')
+                        }
+                        className="rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2 py-1.5 text-xs"
+                      >
+                        <option value="markdown">Markdown</option>
+                        <option value="json">JSON</option>
+                      </select>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={newTplPrompt}
+                      onChange={(e) => setNewTplPrompt(e.target.value)}
+                      placeholder="输入模板指令（如：请抽取所有待办事项、负责人与截止日期...）"
+                      className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs resize-y"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const name = newTplName.trim();
+                        const prompt = newTplPrompt.trim();
+                        if (!name || !prompt) {
+                          showToast('请填写模板名称与指令内容');
+                          return;
+                        }
+                        const id = `tpl_${Date.now().toString(36)}`;
+                        setDraft((p) => ({
+                          ...p,
+                          aiTemplates: [
+                            ...(p.aiTemplates ?? []),
+                            {
+                              id,
+                              name,
+                              description: name,
+                              prompt,
+                              outputFormat: newTplFormat,
+                            },
+                          ],
+                        }));
+                        setNewTplName('');
+                        setNewTplPrompt('');
+                        showToast(`已添加模板「${name}」，记得点击右下角保存`);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-xs font-medium inline-flex items-center gap-1 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>新增自定义模板</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1155,6 +1266,78 @@ export function SettingsDrawer() {
                       {watchStatus.lastIngestedFile
                         ? ` · 最近入队：${watchStatus.lastIngestedFile}`
                         : ''}
+                    </div>
+                  )}
+                </div>
+
+                {/* Automated Post-Processing Pipeline */}
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold text-gray-800 dark:text-gray-200 cursor-pointer">
+                    <span>自动化后处理流水线（解析完成自动执行模板与归档）</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.autoPipelineEnabled)}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          autoPipelineEnabled: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-gray-300 accent-brand-500"
+                    />
+                  </label>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                    配合目录监听实现全自动流水线：拖入 PDF → 自动解析 → 自动跑指定 AI 模板抽取 → 自动导出 Word 或写入 Obsidian。
+                  </p>
+                  {draft.autoPipelineEnabled && (
+                    <div className="grid grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[11px] text-gray-500 dark:text-gray-400 mb-1">
+                          自动执行的 AI 模板
+                        </label>
+                        <select
+                          value={draft.autoPipelineTemplateId ?? ''}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              autoPipelineTemplateId: e.target.value || null,
+                            }))
+                          }
+                          className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="">不自动执行 AI 模板</option>
+                          {(draft.aiTemplates ?? []).map((tpl) => (
+                            <option key={tpl.id} value={tpl.id}>
+                              {tpl.name} ({tpl.outputFormat.toUpperCase()})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-gray-500 dark:text-gray-400 mb-1">
+                          解析后自动导出 / 归档
+                        </label>
+                        <select
+                          value={draft.autoPipelineAutoExport ?? 'none'}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              autoPipelineAutoExport: e.target.value as
+                                | 'none'
+                                | 'md'
+                                | 'bilingual_md'
+                                | 'docx'
+                                | 'obsidian',
+                            }))
+                          }
+                          className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="none">仅保存默认 MD/JSON</option>
+                          <option value="docx">自动导出 Word (.docx)</option>
+                          <option value="bilingual_md">自动导出双语 MD</option>
+                          <option value="obsidian">自动写入 Obsidian Vault</option>
+                        </select>
+                      </div>
                     </div>
                   )}
                 </div>

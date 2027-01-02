@@ -78,6 +78,7 @@ export function AiAssistantView({ taskId }: AiAssistantViewProps) {
 
   const endRef = useRef<HTMLDivElement>(null);
   const activeDoc = documents[taskId];
+  const templates = config?.aiTemplates ?? [];
 
   useEffect(() => {
     setEntries(chatHistoryCache.get(taskId) ?? []);
@@ -151,7 +152,7 @@ export function AiAssistantView({ taskId }: AiAssistantViewProps) {
 
   return (
     <div className="h-full flex flex-col gap-3">
-      {/* Header bar: quick prompts + clear + model */}
+      {/* Header bar: quick prompts + custom templates + clear + model */}
       <div className="space-y-2 shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
           {QUICK_PROMPTS.map((item) => {
@@ -169,6 +170,22 @@ export function AiAssistantView({ taskId }: AiAssistantViewProps) {
               </button>
             );
           })}
+          {templates.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              disabled={loading}
+              onClick={() =>
+                void sendMessage(
+                  `${tpl.prompt}\n\n（请在引用文档原句或数据处标注 [P页码 · #区块ID]）`,
+                )
+              }
+              title={tpl.description || tpl.name}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] hover:bg-emerald-500/15 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-300 disabled:opacity-50 transition"
+            >
+              <span>模板 · {tpl.name}</span>
+            </button>
+          ))}
           {entries.length > 0 && (
             <button
               type="button"

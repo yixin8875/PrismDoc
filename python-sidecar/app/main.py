@@ -27,8 +27,9 @@ from .exporters import (
 )
 from .publisher import publish_document
 from .model_manager import model_manager
-from .pdf_renderer import render_page_to_png
+from .pdf_renderer import render_page_thumbnail_to_jpeg, render_page_to_png
 from .queue_manager import TaskQueueManager
+from .reocr_service import reocr_page_region
 from .schemas import (
     AiChatRequest,
     AiChatResponse,
@@ -44,6 +45,8 @@ from .schemas import (
     ParsedDocument,
     PublishRequest,
     PublishResponse,
+    RegionReocrRequest,
+    RegionReocrResponse,
     RetryTaskRequest,
     SidecarHealth,
     TaskItem,
@@ -255,7 +258,11 @@ async def task_events(task_id: str) -> StreamingResponse:
 
 
 @app.get("/api/tasks/{task_id}/pages/{page_index}/image")
-def get_page_image(task_id: str, page_index: int) -> FileResponse:
+def get_page_image(
+    task_id: str,
+    page_index: int,
+    thumbnail: bool = Query(default=False),
+) -> FileResponse:
     task = queue_manager.get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
@@ -265,6 +272,9 @@ def get_page_image(task_id: str, page_index: int) -> FileResponse:
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="源文档不存在")
     try:
+        if thumbnail:
+            jpg_path = render_page_thumbnail_to_jpeg(task_id, file_path, page_index)
+            return FileResponse(jpg_path, media_type="image/jpeg")
         png_path = render_page_to_png(task_id, file_path, page_index)
     except IndexError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -589,6 +599,44 @@ async def publish_task_to_kb(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"知识库推送异常：{exc}") from exc
+
+
+@app.post("/api/tasks/{task_id}/reocr-region", response_model=RegionReocrResponse)
+async def reocr_task_region(
+    task_id: str,
+    payload: RegionReocrRequest,
+) -> RegionReocrResponse:
+    task = queue_manager.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    doc = queue_manager.get_result(task_id)
+    if not doc:
+        raise HTTPException(status_code=409, detail="任务尚未解析完成")
+    cfg = load_config()
+    try:
+        updated_doc, updated_block, engine = await asyncio.to_thread(
+            reocr_page_region,
+            task,
+            doc,
+            cfg,
+            payload.page_index,
+            payload.bbox,
+            payload.mode,
+            payload.target_block_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"局部框选重识失败：{exc}") from exc
+
+    saved_doc = queue_manager.replace_document(task_id, updated_doc) or updated_doc
+    return RegionReocrResponse(
+        taskId=task_id,
+        blockId=updated_block.id,
+        engine=engine,
+        block=updated_block,
+        document=saved_doc,
+    )
 
 
 @app.get("/api/mcp/config", response_model=McpConfigResponse)

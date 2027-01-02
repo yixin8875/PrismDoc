@@ -34,11 +34,20 @@ pub async fn bootstrap_python_env(
     state: State<'_, SidecarManager>,
     install_mineru: bool,
     mirror: Option<String>,
+    venv_dir: Option<String>,
+    model_dir: Option<String>,
 ) -> Result<RuntimeStatus, String> {
     let manager = state.inner().clone();
     let mirror_str = mirror.unwrap_or_else(|| "cn".to_string());
     tauri::async_runtime::spawn_blocking(move || {
-        run_bootstrap_python_env(&app, &manager, install_mineru, &mirror_str)
+        run_bootstrap_python_env(
+            &app,
+            &manager,
+            install_mineru,
+            &mirror_str,
+            venv_dir,
+            model_dir,
+        )
     })
     .await
     .map_err(|e| format!("环境初始化任务异常: {}", e))?

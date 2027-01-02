@@ -7,6 +7,64 @@ TaskStatus = Literal["queued", "processing", "completed", "failed", "cancelled"]
 BlockType = Literal["title", "text", "formula", "table", "figure"]
 
 
+class AiPromptTemplate(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    prompt: str
+    output_format: Literal["markdown", "json"] = Field(
+        default="markdown", alias="outputFormat"
+    )
+
+    model_config = {"populate_by_name": True}
+
+
+def default_ai_templates() -> list[AiPromptTemplate]:
+    return [
+        AiPromptTemplate(
+            id="paper-card",
+            name="论文精读卡",
+            description="研究背景、核心创新、方法架构与实验结论",
+            outputFormat="markdown",
+            prompt=(
+                "请基于文档内容生成一份标准「论文精读卡」，包含：\n"
+                "1. **研究问题与痛点**\n"
+                "2. **核心创新点（3条以内）**\n"
+                "3. **方法与核心公式拆解**\n"
+                "4. **主要实验结果与对比指标**\n"
+                "5. **局限性与可复现/落地启发**"
+            ),
+        ),
+        AiPromptTemplate(
+            id="finance-metrics",
+            name="财报关键指标表",
+            description="营收、利润、毛利率、增速与风险结构化抽取",
+            outputFormat="json",
+            prompt=(
+                "请从文档中抽取核心财务与业务指标，仅输出合法 JSON 代码块（```json ... ```），包含字段：\n"
+                "- `company_or_subject`: 主体名称\n"
+                "- `period`: 报告期\n"
+                "- `metrics`: 数组，每项含 `name`、`value`、`yoy_change`、`note`\n"
+                "- `highlights`: 核心亮点数组\n"
+                "- `risks`: 风险提示数组"
+            ),
+        ),
+        AiPromptTemplate(
+            id="contract-review",
+            name="合同风险点审查",
+            description="权利义务、付款违约、知识产权与隐性风险清单",
+            outputFormat="markdown",
+            prompt=(
+                "请以法务审查视角梳理这份文档中的关键条款与潜在风险，输出：\n"
+                "1. **签约主体与标的概要**\n"
+                "2. **金额、付款节点与交付验收条件**\n"
+                "3. **高风险条款清单（违约责任/单方解约/免责/管辖地）**\n"
+                "4. **建议修改意见**"
+            ),
+        ),
+    ]
+
+
 class ParseConfig(BaseModel):
     tier: ParseTier = "standard"
     backend: InferenceBackend = "auto"
@@ -24,6 +82,17 @@ class ParseConfig(BaseModel):
     ai_base_url: str = Field(default="https://api.openai.com/v1", alias="aiBaseUrl")
     ai_api_key: Optional[str] = Field(default=None, alias="aiApiKey")
     ai_model: str = Field(default="gpt-4o-mini", alias="aiModel")
+    # v0.4.0: Custom Prompt Template Library & Automated Post-Processing Pipeline
+    ai_templates: list[AiPromptTemplate] = Field(
+        default_factory=default_ai_templates, alias="aiTemplates"
+    )
+    auto_pipeline_enabled: bool = Field(default=False, alias="autoPipelineEnabled")
+    auto_pipeline_template_id: Optional[str] = Field(
+        default=None, alias="autoPipelineTemplateId"
+    )
+    auto_pipeline_auto_export: Literal[
+        "none", "md", "bilingual_md", "docx", "obsidian"
+    ] = Field(default="none", alias="autoPipelineAutoExport")
     # v0.3.0: Knowledge base direct push & S3/R2/OSS image hosting
     obsidian_vault_dir: str = Field(default="", alias="obsidianVaultDir")
     obsidian_subfolder: str = Field(default="PrismDoc", alias="obsidianSubfolder")
@@ -271,5 +340,27 @@ class PublishResponse(BaseModel):
     url: Optional[str] = None
     file_path: Optional[str] = Field(default=None, alias="filePath")
     uploaded_images: int = Field(default=0, alias="uploadedImages")
+
+    model_config = {"populate_by_name": True}
+
+
+ReocrMode = Literal["auto", "formula", "table", "text"]
+
+
+class RegionReocrRequest(BaseModel):
+    page_index: int = Field(alias="pageIndex", ge=1)
+    bbox: tuple[float, float, float, float]
+    mode: ReocrMode = "auto"
+    target_block_id: Optional[str] = Field(default=None, alias="targetBlockId")
+
+    model_config = {"populate_by_name": True}
+
+
+class RegionReocrResponse(BaseModel):
+    task_id: str = Field(alias="taskId")
+    block_id: str = Field(alias="blockId")
+    engine: str
+    block: ParsedBlock
+    document: ParsedDocument
 
     model_config = {"populate_by_name": True}

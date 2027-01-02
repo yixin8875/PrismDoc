@@ -50,7 +50,10 @@ export async function getRuntimeStatus(): Promise<RuntimeStatus> {
       pythonFound: true,
       venvReady: true,
       mineruInstalled: true,
-      managedVenvDir: '~/.prismdoc/.venv',
+      managedVenvDir: 'C:\\Users\\user\\.prismdoc\\.venv',
+      defaultVenvDir: 'C:\\Users\\user\\.prismdoc\\.venv',
+      configuredModelDir: 'C:\\Users\\user\\.mineru\\models',
+      defaultModelDir: 'C:\\Users\\user\\.mineru\\models',
       needsSetup: false,
     };
   }
@@ -60,6 +63,7 @@ export async function getRuntimeStatus(): Promise<RuntimeStatus> {
 export async function bootstrapPythonEnv(
   installMineru: boolean,
   mirror: 'cn' | 'pypi' = 'cn',
+  options?: { venvDir?: string; modelDir?: string },
 ): Promise<RuntimeStatus> {
   if (!isTauriRuntime()) {
     throw new Error('仅 Tauri 桌面客户端支持自动初始化本地 Python 环境');
@@ -67,6 +71,8 @@ export async function bootstrapPythonEnv(
   return invoke<RuntimeStatus>('bootstrap_python_env', {
     installMineru,
     mirror,
+    venvDir: options?.venvDir?.trim() || null,
+    modelDir: options?.modelDir?.trim() || null,
   });
 }
 

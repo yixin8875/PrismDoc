@@ -19,6 +19,7 @@ import {
   getRuntimeStatus,
   isTauriRuntime,
   listenRuntimeBootstrap,
+  pickDirectory,
 } from '@/services/tauri';
 import { useAppStore } from '@/store/useAppStore';
 import type { ParseConfig, RuntimeStatus } from '@/types/types';
@@ -41,9 +42,11 @@ export function OnboardingModal() {
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [checking, setChecking] = useState(false);
 
-  // Step 1: uv runtime bootstrap
+  // Step 1: uv runtime bootstrap + custom storage paths (default C: drive)
   const [installLocalOnBootstrap, setInstallLocalOnBootstrap] = useState(false);
   const [mirror, setMirror] = useState<'cn' | 'pypi'>('cn');
+  const [venvDirInput, setVenvDirInput] = useState('');
+  const [modelDirInput, setModelDirInput] = useState('');
   const [bootstrapping, setBootstrapping] = useState(false);
   const [stepLabel, setStepLabel] = useState('');
   const [progress, setProgress] = useState(0);
@@ -65,6 +68,14 @@ export function OnboardingModal() {
     try {
       const next = await getRuntimeStatus();
       setStatus(next);
+      setVenvDirInput((prev) => prev || next.managedVenvDir || next.defaultVenvDir);
+      setModelDirInput(
+        (prev) =>
+          prev ||
+          config?.modelDir ||
+          next.configuredModelDir ||
+          next.defaultModelDir,
+      );
       if (next.venvReady && sidecarInfo.status === 'ready') {
         setStep(2);
       } else if (!next.venvReady) {
@@ -142,7 +153,10 @@ export function OnboardingModal() {
     ]);
 
     try {
-      const next = await bootstrapPythonEnv(withLocalMineru, mirror);
+      const next = await bootstrapPythonEnv(withLocalMineru, mirror, {
+        venvDir: venvDirInput.trim() || undefined,
+        modelDir: modelDirInput.trim() || undefined,
+      });
       setStatus(next);
       setProgress(100);
       await initSidecar();
@@ -402,6 +416,90 @@ export function OnboardingModal() {
                     同时安装本地 <code className="font-mono">mineru</code> 引擎包（适合 RTX / Mac 离线免费解析）。
                   </p>
                 </button>
+              </div>
+
+              {/* Custom storage paths (default C: drive, optional D:/E: drive) */}
+              <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">
+                    环境与模型存放路径（默认 C 盘，可改至其他盘）
+                  </span>
+                  {status && (
+                    <button
+                      type="button"
+                      disabled={bootstrapping}
+                      onClick={() => {
+                        setVenvDirInput(status.defaultVenvDir);
+                        setModelDirInput(status.defaultModelDir);
+                      }}
+                      className="text-[11px] text-gray-400 hover:text-brand-500 transition"
+                    >
+                      恢复默认
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] text-gray-500 dark:text-gray-400">
+                    Python 隔离环境路径（.venv）
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      disabled={bootstrapping}
+                      value={venvDirInput}
+                      onChange={(e) => setVenvDirInput(e.target.value)}
+                      placeholder={status?.defaultVenvDir || 'C:\\Users\\...\\.prismdoc\\.venv'}
+                      className="flex-1 min-w-0 rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-[11.5px] font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={bootstrapping}
+                      onClick={async () => {
+                        const picked = await pickDirectory();
+                        if (picked) {
+                          const sep = picked.includes('\\') ? '\\' : '/';
+                          const clean = picked.replace(/[\\/]+$/, '');
+                          setVenvDirInput(
+                            clean.endsWith('.venv')
+                              ? clean
+                              : `${clean}${sep}.venv`,
+                          );
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 border border-gray-200 dark:border-surface-border shrink-0 transition"
+                    >
+                      浏览
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] text-gray-500 dark:text-gray-400">
+                    本地模型权重存放目录（约 1–3 GB，建议选空间充裕磁盘）
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      disabled={bootstrapping}
+                      value={modelDirInput}
+                      onChange={(e) => setModelDirInput(e.target.value)}
+                      placeholder={status?.defaultModelDir || 'C:\\Users\\...\\.mineru\\models'}
+                      className="flex-1 min-w-0 rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-[11.5px] font-mono text-gray-900 dark:text-gray-100 focus:outline-none focus:border-brand-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={bootstrapping}
+                      onClick={async () => {
+                        const picked = await pickDirectory();
+                        if (picked) setModelDirInput(picked);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 border border-gray-200 dark:border-surface-border shrink-0 transition"
+                    >
+                      浏览
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Mirror selector */}

@@ -16,6 +16,7 @@ import type {
   ParsedBlock,
   ParsedDocument,
   ParseTier,
+  ReocrMode,
   SidecarHealth,
   SidecarInfo,
   TaskItem,
@@ -24,6 +25,7 @@ import type {
 export type TaskFilter = 'all' | 'processing' | 'completed' | 'failed';
 export type PreviewTab = 'rendered' | 'markdown' | 'json' | 'ai';
 export type BBoxFilter = 'all' | BlockType;
+export type CanvasNavPanel = 'none' | 'toc' | 'thumbnails';
 export type ThemeMode = 'dark' | 'light';
 
 const sseCleanups = new Map<string, () => void>();
@@ -89,6 +91,9 @@ interface AppState {
   selectionSource: 'canvas' | 'preview' | null;
   selectionNonce: number;
   previewTab: PreviewTab;
+  canvasNavPanel: CanvasNavPanel;
+  regionSelectMode: boolean;
+  reocringRegion: boolean;
 
   // Actions
   initSidecar: () => Promise<void>;
@@ -145,6 +150,14 @@ interface AppState {
   selectBlockFromCanvas: (block: ParsedBlock) => void;
   selectBlockFromPreview: (block: ParsedBlock) => void;
   setPreviewTab: (tab: PreviewTab) => void;
+  setCanvasNavPanel: (panel: CanvasNavPanel) => void;
+  setRegionSelectMode: (enabled: boolean) => void;
+  reocrCanvasRegion: (
+    taskId: string,
+    pageIndex: number,
+    bbox: [number, number, number, number],
+    mode: ReocrMode,
+  ) => Promise<void>;
   checkForUpdates: (silent?: boolean) => Promise<void>;
   installAppUpdate: () => Promise<void>;
 }
@@ -281,6 +294,9 @@ export const useAppStore = create<AppState>((set, get) => {
     selectionSource: null,
     selectionNonce: 0,
     previewTab: 'rendered',
+    canvasNavPanel: 'none',
+    regionSelectMode: false,
+    reocringRegion: false,
 
     initSidecar: async () => {
       const maxAttempts = 65; // up to ~26s (> Rust 20s poller timeout)
@@ -708,6 +724,40 @@ export const useAppStore = create<AppState>((set, get) => {
             : state.bboxFilter,
       })),
     setPreviewTab: (tab) => set({ previewTab: tab }),
+    setCanvasNavPanel: (panel) => set({ canvasNavPanel: panel }),
+    setRegionSelectMode: (enabled) => set({ regionSelectMode: enabled }),
+
+    reocrCanvasRegion: async (taskId, pageIndex, bbox, mode) => {
+      const client = get().apiClient;
+      if (!client || get().reocringRegion) return;
+      set({ reocringRegion: true });
+      try {
+        const res = await client.reocrRegion(taskId, {
+          pageIndex,
+          bbox,
+          mode,
+        });
+        set((state) => ({
+          reocringRegion: false,
+          regionSelectMode: false,
+          documents: {
+            ...state.documents,
+            [taskId]: res.document,
+          },
+          activeBlockId: res.blockId,
+          selectionSource: 'canvas',
+          selectionNonce: state.selectionNonce + 1,
+          previewTab: 'rendered',
+          showBBoxes: true,
+        }));
+        get().showToast(`局部重识完成（${res.engine}），已更新对应区块`);
+      } catch (err) {
+        set({ reocringRegion: false });
+        get().showToast(
+          `局部重识失败：${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    },
 
     checkForUpdates: async (silent = false) => {
       if (get().updateChecking) return;

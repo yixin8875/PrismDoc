@@ -38,7 +38,19 @@ pub struct RuntimeStatus {
     pub venv_ready: bool,
     pub mineru_installed: bool,
     pub managed_venv_dir: String,
+    pub default_venv_dir: String,
+    pub configured_model_dir: String,
+    pub default_model_dir: String,
     pub needs_setup: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimePrefs {
+    #[serde(default)]
+    venv_dir: Option<String>,
+    #[serde(default)]
+    model_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -181,6 +193,7 @@ impl SidecarManager {
                 .arg(port.to_string())
                 .current_dir(&sidecar_dir)
                 .env("PYTHONUNBUFFERED", "1")
+                .env("MINERU_MODEL_DIR", effective_model_dir())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
 
@@ -361,18 +374,87 @@ pub fn managed_prismdoc_dir() -> PathBuf {
     user_home_dir().join(".prismdoc")
 }
 
-pub fn managed_venv_dir() -> PathBuf {
+fn runtime_prefs_path() -> PathBuf {
+    managed_prismdoc_dir().join("runtime.json")
+}
+
+fn load_runtime_prefs() -> RuntimePrefs {
+    let path = runtime_prefs_path();
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        if let Ok(parsed) = serde_json::from_str::<RuntimePrefs>(&raw) {
+            return parsed;
+        }
+    }
+    RuntimePrefs::default()
+}
+
+fn save_runtime_prefs(prefs: &RuntimePrefs) {
+    let path = runtime_prefs_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(prefs) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+pub fn default_venv_dir() -> PathBuf {
     managed_prismdoc_dir().join(".venv")
 }
 
-fn managed_venv_python() -> PathBuf {
+pub fn default_model_dir() -> PathBuf {
+    user_home_dir().join(".mineru").join("models")
+}
+
+pub fn managed_venv_dir() -> PathBuf {
+    let prefs = load_runtime_prefs();
+    if let Some(custom) = prefs.venv_dir {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    default_venv_dir()
+}
+
+pub fn effective_model_dir() -> PathBuf {
+    let prefs = load_runtime_prefs();
+    if let Some(custom) = prefs.model_dir {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    default_model_dir()
+}
+
+fn venv_python_in(venv_dir: &Path) -> PathBuf {
     #[cfg(windows)]
     {
-        managed_venv_dir().join("Scripts").join("python.exe")
+        venv_dir.join("Scripts").join("python.exe")
     }
     #[cfg(not(windows))]
     {
-        managed_venv_dir().join("bin").join("python")
+        venv_dir.join("bin").join("python")
+    }
+}
+
+fn sync_model_dir_to_sidecar_config(model_dir: &Path) {
+    let cfg_path = user_home_dir().join(".mineru-studio").join("config.json");
+    if let Some(parent) = cfg_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut obj = std::fs::read_to_string(&cfg_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    obj.insert(
+        "modelDir".to_string(),
+        serde_json::Value::String(model_dir.to_string_lossy().to_string()),
+    );
+    if let Ok(serialized) = serde_json::to_string_pretty(&serde_json::Value::Object(obj)) {
+        let _ = std::fs::write(cfg_path, serialized);
     }
 }
 
@@ -435,6 +517,10 @@ pub fn locate_uv_binary() -> Option<PathBuf> {
 fn python_candidates(project_root: &Path) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     let home = user_home_dir();
+    let custom_venv = managed_venv_dir();
+
+    // Check configured/managed venv first (supports custom D:/E: drive path from Onboarding)
+    candidates.push(venv_python_in(&custom_venv));
 
     #[cfg(windows)]
     {
@@ -553,6 +639,9 @@ pub fn inspect_runtime_status(resource_dir: Option<&Path>) -> RuntimeStatus {
         venv_ready,
         mineru_installed,
         managed_venv_dir: managed_venv_dir().to_string_lossy().to_string(),
+        default_venv_dir: default_venv_dir().to_string_lossy().to_string(),
+        configured_model_dir: effective_model_dir().to_string_lossy().to_string(),
+        default_model_dir: default_model_dir().to_string_lossy().to_string(),
         needs_setup: !venv_ready,
     }
 }
@@ -641,6 +730,8 @@ pub fn bootstrap_python_env(
     manager: &SidecarManager,
     install_mineru: bool,
     mirror: &str,
+    venv_dir_override: Option<String>,
+    model_dir_override: Option<String>,
 ) -> Result<RuntimeStatus, String> {
     let resource_dir = app.path().resource_dir().ok();
     let (_root, script_path) = locate_sidecar_script(resource_dir.as_deref())
@@ -649,6 +740,26 @@ pub fn bootstrap_python_env(
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| "无法定位 python-sidecar 目录".to_string())?;
+
+    // Save user-chosen venv & model directories (falling back to C: drive defaults)
+    let mut prefs = load_runtime_prefs();
+    if let Some(v) = venv_dir_override {
+        let t = v.trim().to_string();
+        if !t.is_empty() {
+            prefs.venv_dir = Some(t);
+        }
+    }
+    if let Some(m) = model_dir_override {
+        let t = m.trim().to_string();
+        if !t.is_empty() {
+            prefs.model_dir = Some(t);
+        }
+    }
+    save_runtime_prefs(&prefs);
+
+    let chosen_model_dir = effective_model_dir();
+    let _ = std::fs::create_dir_all(&chosen_model_dir);
+    sync_model_dir_to_sidecar_config(&chosen_model_dir);
 
     // Step 1: Ensure uv is available
     emit_bootstrap(app, "准备 uv 工具", 10, "正在检测本机 uv 运行时管理器...", false, None);
@@ -742,7 +853,7 @@ pub fn bootstrap_python_env(
         return Err(msg);
     }
 
-    let venv_python = managed_venv_python();
+    let venv_python = venv_python_in(&venv_dir);
     if !venv_python.is_file() {
         let msg = format!("虚拟环境创建后未找到 Python: {}", venv_python.display());
         emit_bootstrap(app, "创建 Python 3.12 虚拟环境", 48, &msg, true, Some(msg.clone()));

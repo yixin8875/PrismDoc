@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Crop,
+  LayoutGrid,
+  ListTree,
   Maximize2,
   Minus,
   Plus,
@@ -32,6 +35,10 @@ export function CanvasToolbar({ pageCount }: CanvasToolbarProps) {
     setShowBBoxes,
     bboxFilter,
     setBBoxFilter,
+    canvasNavPanel,
+    setCanvasNavPanel,
+    regionSelectMode,
+    setRegionSelectMode,
   } = useAppStore();
 
   const safeTotal = Math.max(1, pageCount);
@@ -54,8 +61,41 @@ export function CanvasToolbar({ pageCount }: CanvasToolbarProps) {
 
   return (
     <div className="h-11 shrink-0 px-3 flex items-center justify-between gap-2 bg-white/80 dark:bg-surface-panel/80 backdrop-blur border-b border-gray-200 dark:border-surface-border min-w-0">
-      {/* Page jump & Zoom grouped pills */}
+      {/* Page jump, TOC/Thumbnails & Zoom grouped pills */}
       <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center bg-gray-100 dark:bg-white/5 rounded-lg p-0.5 border border-gray-200/70 dark:border-surface-border">
+          <button
+            type="button"
+            onClick={() =>
+              setCanvasNavPanel(canvasNavPanel === 'toc' ? 'none' : 'toc')
+            }
+            className={`p-1 rounded transition ${
+              canvasNavPanel === 'toc'
+                ? 'bg-white dark:bg-brand-500 text-brand-600 dark:text-white shadow-sm'
+                : 'hover:bg-white dark:hover:bg-white/10 text-gray-500 dark:text-gray-400'
+            }`}
+            title="章节大纲目录树 (TOC)"
+          >
+            <ListTree className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setCanvasNavPanel(
+                canvasNavPanel === 'thumbnails' ? 'none' : 'thumbnails',
+              )
+            }
+            className={`p-1 rounded transition ${
+              canvasNavPanel === 'thumbnails'
+                ? 'bg-white dark:bg-brand-500 text-brand-600 dark:text-white shadow-sm'
+                : 'hover:bg-white dark:hover:bg-white/10 text-gray-500 dark:text-gray-400'
+            }`}
+            title="页面缩略图导览"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
         <div className="flex items-center bg-gray-100 dark:bg-white/5 rounded-lg p-0.5 border border-gray-200/70 dark:border-surface-border">
           <button
             onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
@@ -129,8 +169,24 @@ export function CanvasToolbar({ pageCount }: CanvasToolbarProps) {
         </div>
       </div>
 
-      {/* Color legend (clickable filter) + iOS pill switch */}
-      <div className="flex items-center gap-2.5 min-w-0">
+      {/* Color legend, Region Re-OCR & BBox toggle */}
+      <div className="flex items-center gap-2 min-w-0">
+        <button
+          type="button"
+          onClick={() => setRegionSelectMode(!regionSelectMode)}
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition shrink-0 ${
+            regionSelectMode
+              ? 'bg-brand-500 text-white border-brand-500 shadow-sm'
+              : 'bg-gray-100/80 dark:bg-white/5 text-gray-700 dark:text-gray-300 border-gray-200/70 dark:border-surface-border hover:border-brand-500/50'
+          }`}
+          title="在原图上拉框局部重识（公式 / 复杂表格 / 段落精修）"
+        >
+          <Crop className="w-3.5 h-3.5" />
+          <span className="hidden xl:inline whitespace-nowrap">
+            {regionSelectMode ? '退出框选' : '框选重识'}
+          </span>
+        </button>
+
         <div className="hidden 2xl:flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
           {LEGEND_ITEMS.map((item) => {
             const selected = bboxFilter === item.key;

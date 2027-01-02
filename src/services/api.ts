@@ -10,6 +10,8 @@ import type {
   ParsedDocument,
   PublishResponse,
   PublishTarget,
+  RegionReocrResponse,
+  ReocrMode,
   SidecarHealth,
   TaskItem,
   TaskStatus,
@@ -166,8 +168,9 @@ export class SidecarApiClient {
     return this.request<ParsedDocument>(`/api/tasks/${encodeURIComponent(taskId)}/result`);
   }
 
-  getPageImageUrl(taskId: string, pageIndex: number): string {
-    return `${this.baseUrl}/api/tasks/${encodeURIComponent(taskId)}/pages/${pageIndex}/image`;
+  getPageImageUrl(taskId: string, pageIndex: number, thumbnail = false): string {
+    const base = `${this.baseUrl}/api/tasks/${encodeURIComponent(taskId)}/pages/${pageIndex}/image`;
+    return thumbnail ? `${base}?thumbnail=true` : base;
   }
 
   getExportUrl(taskId: string, format: ExportFormat): string {
@@ -260,6 +263,24 @@ export class SidecarApiClient {
   ): Promise<PublishResponse> {
     return this.request<PublishResponse>(
       `/api/tasks/${encodeURIComponent(taskId)}/publish`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  async reocrRegion(
+    taskId: string,
+    payload: {
+      pageIndex: number;
+      bbox: [number, number, number, number];
+      mode: ReocrMode;
+      targetBlockId?: string;
+    },
+  ): Promise<RegionReocrResponse> {
+    return this.request<RegionReocrResponse>(
+      `/api/tasks/${encodeURIComponent(taskId)}/reocr-region`,
       {
         method: 'POST',
         body: JSON.stringify(payload),

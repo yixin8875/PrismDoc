@@ -17,6 +17,24 @@ export type TaskStatus =
 
 export type BlockType = 'title' | 'text' | 'formula' | 'table' | 'figure';
 
+export interface AiPromptTemplate {
+  id: string;
+  name: string;
+  description: string;
+  prompt: string;
+  outputFormat: 'markdown' | 'json';
+}
+
+export type ReocrMode = 'auto' | 'formula' | 'table' | 'text';
+
+export interface RegionReocrResponse {
+  taskId: string;
+  blockId: string;
+  engine: string;
+  block: ParsedBlock;
+  document: ParsedDocument;
+}
+
 export interface ParseConfig {
   tier: ParseTier;
   backend: InferenceBackend;
@@ -31,6 +49,10 @@ export interface ParseConfig {
   aiBaseUrl?: string;
   aiApiKey?: string;
   aiModel?: string;
+  aiTemplates?: AiPromptTemplate[];
+  autoPipelineEnabled?: boolean;
+  autoPipelineTemplateId?: string | null;
+  autoPipelineAutoExport?: 'none' | 'md' | 'bilingual_md' | 'docx' | 'obsidian';
   obsidianVaultDir?: string;
   obsidianSubfolder?: string;
   notionApiKey?: string;
@@ -175,6 +197,9 @@ export interface RuntimeStatus {
   venvReady: boolean;
   mineruInstalled: boolean;
   managedVenvDir: string;
+  defaultVenvDir: string;
+  configuredModelDir: string;
+  defaultModelDir: string;
   needsSetup: boolean;
 }
 

@@ -80,10 +80,11 @@ def render_page_to_png(
     file_path: Path,
     page_index: int,
     dpi: int = 160,
+    suffix_tag: str = "",
 ) -> Path:
     """Render a 1-based document page to a cached PNG file and return its path."""
     cache_dir = get_task_cache_dir(task_id)
-    out_path = cache_dir / f"page_{page_index}.png"
+    out_path = cache_dir / f"page_{page_index}{suffix_tag}.png"
     if out_path.is_file():
         return out_path
 
@@ -115,6 +116,66 @@ def render_page_to_png(
     # Fallback placeholder preview for non-PDF/image Office files (docx/pptx)
     _render_office_placeholder(file_path, page_index, out_path)
     return out_path
+
+
+def render_page_highres_png(
+    task_id: str,
+    file_path: Path,
+    page_index: int,
+    dpi: int = 240,
+) -> Path:
+    """Render a crisp high-DPI page PNG for region cropping & VLM Re-OCR."""
+    return render_page_to_png(
+        task_id=task_id,
+        file_path=file_path,
+        page_index=page_index,
+        dpi=dpi,
+        suffix_tag="_hd",
+    )
+
+
+def render_page_thumbnail_to_jpeg(
+    task_id: str,
+    file_path: Path,
+    page_index: int,
+    max_width: int = 220,
+) -> Path:
+    """Render a lightweight cached JPEG thumbnail (~6-12 KB) for fast page rail scrolling."""
+    cache_dir = get_task_cache_dir(task_id)
+    thumb_path = cache_dir / f"thumb_{page_index}.jpg"
+    if thumb_path.is_file():
+        return thumb_path
+
+    suffix = file_path.suffix.lower()
+    if suffix in PDF_EXTS:
+        pdf = pdfium.PdfDocument(str(file_path))
+        try:
+            total = len(pdf)
+            if page_index < 1 or page_index > total:
+                raise IndexError(f"Page index {page_index} out of range (1..{total})")
+            page = pdf[page_index - 1]
+            try:
+                bitmap = page.render(scale=0.45)
+                pil_img = bitmap.to_pil().convert("RGB")
+                bitmap.close()
+            finally:
+                page.close()
+        finally:
+            pdf.close()
+    elif suffix in IMAGE_EXTS:
+        with Image.open(file_path) as im:
+            pil_img = im.convert("RGB")
+    else:
+        full_png = render_page_to_png(task_id, file_path, page_index)
+        with Image.open(full_png) as im:
+            pil_img = im.convert("RGB")
+
+    if pil_img.width > max_width:
+        ratio = max_width / float(pil_img.width)
+        new_h = max(1, int(pil_img.height * ratio))
+        pil_img = pil_img.resize((max_width, new_h), Image.Resampling.LANCZOS)
+    pil_img.save(thumb_path, format="JPEG", quality=78, optimize=True)
+    return thumb_path
 
 
 def crop_region_to_png(

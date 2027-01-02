@@ -1,13 +1,13 @@
 (() => {
   const REPO = 'yixin8875/PrismDoc';
-  const FALLBACK_VERSION = 'v0.3.0';
+  const FALLBACK_VERSION = 'v0.4.0';
 
   const I18N = {
     zh: {
       navFeatures: '核心能力',
       navMcp: 'MCP & RAG',
       navDownload: '下载安装',
-      pillText: '现已发布 · 支持 BBox 溯源伴读、Word 导出与笔记直推',
+      pillText: '现已发布 · 支持局部框选重识、大纲缩略图与自动模板流水线',
       heroTitle: '将复杂 PDF 还原为精准、可交互的结构化知识',
       heroSub:
         'PrismDoc 是基于 Tauri 2 与 MinerU 4.5 打造的跨平台桌面文档解析工作台。融合本地 GPU 推理与远程 ≤200 页自动并发分片、双向 BBox 联动、Block 级双语对照翻译、RAG 切片导出与本地 MCP Server。',
@@ -53,7 +53,7 @@
       navFeatures: 'Features',
       navMcp: 'MCP & RAG',
       navDownload: 'Download',
-      pillText: 'Now Available · Citation Chat, Word Export & Obsidian/Notion Push',
+      pillText: 'Now Available · Region Re-OCR, TOC/Thumbnails & Auto Pipelines',
       heroTitle: 'Turn Complex PDFs into Precision Structured Knowledge',
       heroSub:
         'PrismDoc is a cross-platform desktop workbench built with Tauri 2 & MinerU 4.5. Combining local GPU inference, automatic ≤200-page concurrent cloud chunking, bidirectional BBox sync, block-level bilingual translation, RAG exports, and a built-in MCP Server.',
