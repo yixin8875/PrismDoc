@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { CollectionChatModal } from '@/components/collection/CollectionChatModal';
 import { CommandPalette } from '@/components/command/CommandPalette';
 import { SplitWorkspace } from '@/components/layout/SplitWorkspace';
@@ -40,14 +40,21 @@ export function App() {
       <CommandPalette />
 
       {/* Bottom-center pill Toast */}
-      {toastMessage && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
-          <div className="toast-enter flex items-center gap-2 px-4 py-2 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-xs font-medium shadow-xl">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600 shrink-0" />
-            <span>{toastMessage}</span>
+      {toastMessage && (() => {
+        const isErrorToast = /失败|错误|异常|未找到|HTTP\s*[45]\d\d/i.test(toastMessage);
+        return (
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
+            <div className="toast-enter flex items-center gap-2 px-4 py-2 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-xs font-medium shadow-xl max-w-[90vw]">
+              {isErrorToast ? (
+                <AlertCircle className="w-3.5 h-3.5 text-rose-400 dark:text-rose-600 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600 shrink-0" />
+              )}
+              <span className="truncate">{toastMessage}</span>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

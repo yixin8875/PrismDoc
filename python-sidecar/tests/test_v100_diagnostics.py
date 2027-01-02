@@ -116,6 +116,25 @@ class TestV100DiagnosticsAndCache(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_fastapi_async_routes_have_asyncio_and_respond(self) -> None:
+        from fastapi.testclient import TestClient
+        import app.main as main_mod
+
+        with TestClient(main_mod.app) as client:
+            res_search = client.get("/api/search", params={"q": "nonexistent_term_xyz", "mode": "keyword"})
+            self.assertEqual(res_search.status_code, 200)
+            self.assertIsInstance(res_search.json(), list)
+
+            res_reocr = client.post(
+                "/api/tasks/nonexistent_task/reocr-region",
+                json={"pageIndex": 1, "bbox": [0.1, 0.1, 0.5, 0.5], "mode": "auto"},
+            )
+            self.assertEqual(res_reocr.status_code, 404)
+
+            res_conn = client.post("/api/diagnostics/check-connectivity")
+            self.assertEqual(res_conn.status_code, 200)
+            self.assertIsInstance(res_conn.json(), list)
+
 
 if __name__ == "__main__":
     unittest.main()

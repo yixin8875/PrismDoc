@@ -68,11 +68,11 @@ jobs:
           tagName: v__VERSION__
           releaseName: 'PrismDoc v__VERSION__'
           releaseBody: |
-            ## PrismDoc v1.0.2 — 本地模型下载实时进度条与状态可视化
+            ## PrismDoc v1.0.3 — 修复局部重识与异步路由 `asyncio` 缺失问题
 
-            - **实时进度条与已下体积（MB）**：后端流式解析 `mineru-kit` 回车进度（`\r`）与模型目录实时增量体积，进度条、百分比与已下载 MB 每 1.2 秒实时刷新
-            - **向导与设置中心双向同步展示**：在新手引导第 2 步与「设置 → 模型与目录」中同步展示逐仓库状态（`已就绪 / 下载中 / 未下载`）、实时下载终端日志窗口，以及下载完成后的绿色「已准备就绪」明确提示
-            - **ModelScope / HuggingFace 一键切换**：向导第 2 步与设置中心均支持自由选择国内 ModelScope 加速或 HuggingFace 下载源
+            - **关键修复**：补齐 `python-sidecar/app/main.py` 顶部缺失的 `import asyncio`，彻底修复**局部框选重识**、跨文档检索、AI 伴读/翻译、知识库推送、Webhook 测试与连通性检测等全部异步路由报错 `name 'asyncio' is not defined` 的问题
+            - **UI 细节优化**：底部 Toast 对失败/错误类提示改用红色警示图标（不再显示绿色对勾）
+            - **回归保障**：新增 FastAPI `TestClient` 路由级自动化集成测试覆盖异步端点
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

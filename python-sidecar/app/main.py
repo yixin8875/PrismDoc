@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 import importlib.metadata
 import io
@@ -152,7 +153,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="PrismDoc Sidecar",
-    version="1.0.2",
+    version="1.0.3",
     lifespan=lifespan,
 )
 
