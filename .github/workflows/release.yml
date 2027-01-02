@@ -55,8 +55,9 @@ jobs:
           releaseBody: |
             ## PrismDoc Release
 
-            - **修复 Windows 补装/重验虚拟环境 `os error 32` 文件占用冲突**：在运行向导点击「重新验证 / 补装环境」或改盘补装本地 MinerU 引擎时，自动先停止正在运行的本地 Sidecar 释放 `python.exe` 句柄，并智能复用已就绪的 Python 3.12 虚拟环境跳过重复覆盖
-            - **包含 `v0.4.0` 全部新能力**：自定义盘符环境与模型路径、局部框选重识（Region Re-OCR）、大纲目录树（TOC）与页面缩略图导览、自定义 Prompt 模板库与自动化后处理流水线
+            - **本地混合语义检索（SQLite Vector + RRF Hybrid Search）**：兼容 OpenAI / 本地 Ollama Embedding（`bge-m3` / `nomic-embed-text` / `text-embedding-3-small`），零外部向量库依赖，支持跨语种自然语言语义检索，同步新增 MCP 工具 `prismdoc_semantic_search`
+            - **多文档对比伴读（Chat with Collection）**：支持勾选多篇论文/财报/合同横向对比问答，每条 `[D序号 · P页码]` 引用均可跨文档一键跳回原图 PDF 红框
+            - **通用 Webhook 自动化回调（对接 Dify / RAGFlow / FastGPT / n8n）**：文档解析完成后自动 POST 结构化 Markdown 与 RAG 语义切片数组，支持自定义鉴权 Header、HMAC-SHA256 签名与测试推送
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

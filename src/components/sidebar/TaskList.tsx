@@ -4,8 +4,10 @@ import {
   Download,
   FileText,
   FolderSync,
+  GitCompare,
   RefreshCw,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { BatchExportFormat } from '@/services/api';
@@ -51,12 +53,14 @@ export function TaskList() {
   const quickSwitchTier = useAppStore((s) => s.quickSwitchTier);
   const handleRestartSidecar = useAppStore((s) => s.handleRestartSidecar);
   const setOnboardingOpen = useAppStore((s) => s.setOnboardingOpen);
+  const openCollectionChat = useAppStore((s) => s.openCollectionChat);
   const refreshTasks = useAppStore((s) => s.refreshTasks);
   const jumpToSearchHit = useAppStore((s) => s.jumpToSearchHit);
   const showToast = useAppStore((s) => s.showToast);
 
-  // Stage 2: Cross-document global search
+  // Stage 2 & v0.5.0: Cross-document hybrid semantic search
   const [globalQuery, setGlobalQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<'hybrid' | 'keyword'>('hybrid');
   const [searchHits, setSearchHits] = useState<GlobalSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
 
@@ -86,13 +90,13 @@ export function TaskList() {
     setSearching(true);
     const timer = window.setTimeout(() => {
       void apiClient
-        .globalSearch(q, 30)
+        .globalSearch(q, 30, searchMode)
         .then((hits) => setSearchHits(hits))
         .catch(() => setSearchHits([]))
         .finally(() => setSearching(false));
     }, 220);
     return () => window.clearTimeout(timer);
-  }, [globalQuery, apiClient]);
+  }, [globalQuery, searchMode, apiClient]);
 
   const filtered = tasks.filter((t) => {
     if (taskFilter === 'all') return true;
@@ -142,17 +146,42 @@ export function TaskList() {
     <aside className="w-[244px] xl:w-[268px] shrink-0 flex flex-col bg-gray-50/80 dark:bg-surface-panel border-r border-gray-200 dark:border-surface-border transition-all duration-200">
       <DropZone />
 
-      {/* Cross-document global search */}
-      <div className="px-3 pb-2">
+      {/* Cross-document hybrid semantic search */}
+      <div className="px-3 pb-2 space-y-1.5">
         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border focus-within:border-brand-500 transition">
           <Search className="w-3.5 h-3.5 text-gray-400 shrink-0" />
           <input
             type="text"
             value={globalQuery}
             onChange={(e) => setGlobalQuery(e.target.value)}
-            placeholder="跨文档检索历史内容..."
+            placeholder={
+              searchMode === 'hybrid'
+                ? '语义 + 关键词跨文档检索...'
+                : '关键词跨文档检索...'
+            }
             className="flex-1 min-w-0 bg-transparent text-xs text-gray-800 dark:text-gray-200 placeholder:text-gray-400 focus:outline-none"
           />
+          <button
+            type="button"
+            onClick={() =>
+              setSearchMode((m) => (m === 'hybrid' ? 'keyword' : 'hybrid'))
+            }
+            className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 transition ${
+              searchMode === 'hybrid'
+                ? 'bg-brand-500/15 text-brand-600 dark:text-brand-400'
+                : 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400'
+            }`}
+            title={
+              searchMode === 'hybrid'
+                ? '当前：混合语义检索（点击切换纯关键词）'
+                : '当前：纯关键词检索（点击切换混合语义）'
+            }
+          >
+            <span className="inline-flex items-center gap-0.5">
+              {searchMode === 'hybrid' && <Sparkles className="w-2.5 h-2.5" />}
+              <span>{searchMode === 'hybrid' ? '语义' : '词'}</span>
+            </span>
+          </button>
           {globalQuery && (
             <button
               type="button"
@@ -190,9 +219,16 @@ export function TaskList() {
                   <span className="text-[11px] font-medium text-gray-800 dark:text-gray-200 truncate">
                     {hit.fileName}
                   </span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-brand-500/10 text-brand-600 dark:text-brand-400 shrink-0">
-                    P{hit.pageIndex}
-                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {hit.matchType && hit.matchType !== 'keyword' && (
+                      <span className="text-[9px] px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                        {hit.matchType === 'hybrid' ? '混合' : '语义'}
+                      </span>
+                    )}
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-brand-500/10 text-brand-600 dark:text-brand-400">
+                      P{hit.pageIndex}
+                    </span>
+                  </div>
                 </div>
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 line-clamp-2 leading-4">
                   {hit.snippet}
@@ -215,23 +251,36 @@ export function TaskList() {
             </div>
 
             {completedTasks.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !batchMode;
-                  setBatchMode(next);
-                  setSelectedIds(next ? completedTasks.map((t) => t.id) : []);
-                }}
-                className={`text-[11px] px-1.5 py-0.5 rounded-md flex items-center gap-1 transition ${
-                  batchMode
-                    ? 'bg-brand-500/15 text-brand-600 dark:text-brand-400 font-medium'
-                    : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/60 dark:hover:bg-white/5'
-                }`}
-                title="批量选择已完成文档打包导出"
-              >
-                <CheckSquare className="w-3 h-3" />
-                <span>{batchMode ? '退出批量' : '批量导出'}</span>
-              </button>
+              <div className="flex items-center gap-1">
+                {completedTasks.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => openCollectionChat()}
+                    className="text-[11px] px-1.5 py-0.5 rounded-md flex items-center gap-1 text-gray-500 dark:text-gray-400 hover:text-brand-600 dark:hover:text-brand-400 hover:bg-brand-500/10 transition"
+                    title="勾选多篇文档横向对比问答"
+                  >
+                    <GitCompare className="w-3 h-3" />
+                    <span>对比</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !batchMode;
+                    setBatchMode(next);
+                    setSelectedIds(next ? completedTasks.map((t) => t.id) : []);
+                  }}
+                  className={`text-[11px] px-1.5 py-0.5 rounded-md flex items-center gap-1 transition ${
+                    batchMode
+                      ? 'bg-brand-500/15 text-brand-600 dark:text-brand-400 font-medium'
+                      : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/60 dark:hover:bg-white/5'
+                  }`}
+                  title="批量选择已完成文档打包导出或对比"
+                >
+                  <CheckSquare className="w-3 h-3" />
+                  <span>{batchMode ? '退出' : '批量'}</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -323,6 +372,16 @@ export function TaskList() {
                   <span>{exportingBatch ? '...' : '导出'}</span>
                 </button>
               </div>
+              {selectedIds.length >= 1 && (
+                <button
+                  type="button"
+                  onClick={() => openCollectionChat(selectedIds)}
+                  className="w-full py-1.5 rounded-lg border border-brand-500/35 bg-white/80 dark:bg-surface-elevated hover:bg-brand-500 hover:text-white text-brand-600 dark:text-brand-400 text-[11px] font-medium flex items-center justify-center gap-1.5 transition"
+                >
+                  <GitCompare className="w-3 h-3" />
+                  <span>对已选 {selectedIds.length} 篇发起 AI 对比伴读</span>
+                </button>
+              )}
             </div>
           )}
         </>

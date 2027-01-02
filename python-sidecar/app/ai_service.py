@@ -9,11 +9,15 @@ from .schemas import (
     AiProcessResponse,
     ChatCitation,
     ChatMessage,
+    CollectionChatResponse,
+    CollectionCitation,
     ParseConfig,
     ParsedBlock,
     ParsedDocument,
     TaskItem,
 )
+from .semantic_service import hybrid_search
+from .storage import TaskStorage
 
 MAX_CONTEXT_CHARS = 32000
 MAX_TRANSLATE_BATCH_BLOCKS = 10
@@ -385,6 +389,148 @@ def run_ai_chat(
     )
     citations = extract_citations_from_reply(reply, doc)
     return AiChatResponse(
+        model=model,
+        reply=reply,
+        citations=citations,
+        truncated=truncated,
+    )
+
+
+def run_collection_chat(
+    items: list[tuple[TaskItem, ParsedDocument]],
+    storage: TaskStorage,
+    config: ParseConfig,
+    history: list[ChatMessage],
+) -> CollectionChatResponse:
+    """Multi-document comparative Chat with Collection grounded in [D{i} · P{page} · #{block_id}] citations."""
+    if not items:
+        raise ValueError("请至少选择 1 篇已解析完成的文档")
+    if not history:
+        raise ValueError("对话消息不能为空")
+
+    endpoint, headers, model = _resolve_ai_client_params(config)
+    last_user_q = next(
+        (m.content.strip() for m in reversed(history) if m.role == "user" and m.content.strip()),
+        "",
+    )
+    task_ids = [t.id for t, _ in items]
+
+    # Use hybrid search to prioritize the most relevant blocks across selected docs
+    relevant_keys: set[tuple[str, str]] = set()
+    if last_user_q:
+        try:
+            hits = hybrid_search(
+                storage=storage,
+                query=last_user_q,
+                config=config,
+                limit=28,
+                mode="hybrid",
+                task_ids=task_ids,
+            )
+            relevant_keys = {(h.task_id, h.block_id) for h in hits}
+        except Exception:
+            relevant_keys = set()
+
+    doc_meta_lines: list[str] = []
+    catalog_parts: list[str] = []
+    doc_ref_map: dict[str, tuple[TaskItem, ParsedDocument, dict[str, ParsedBlock]]] = {}
+    per_doc_budget = max(3500, MAX_CONTEXT_CHARS // max(1, len(items)))
+    truncated = False
+
+    for idx, (task, doc) in enumerate(items, start=1):
+        ref = f"D{idx}"
+        doc_meta_lines.append(f"- `{ref}`: 《{task.file_name}》（{doc.page_count} 页，{len(doc.blocks)} 个区块）")
+        by_id = {b.id: b for b in doc.blocks}
+        doc_ref_map[ref] = (task, doc, by_id)
+
+        # Prioritize relevant blocks first, then fill with leading/title blocks in reading order
+        chosen: list[ParsedBlock] = []
+        seen_ids: set[str] = set()
+        used_chars = 0
+
+        ordered_candidates = [
+            b for b in doc.blocks if (task.id, b.id) in relevant_keys
+        ] + [
+            b for b in doc.blocks if b.type == "title" and (task.id, b.id) not in relevant_keys
+        ] + [
+            b for b in doc.blocks if (task.id, b.id) not in relevant_keys and b.type != "title"
+        ]
+
+        for blk in ordered_candidates:
+            if blk.id in seen_ids or not blk.content.strip():
+                continue
+            entry = f"[{ref} · P{blk.page_index} · #{blk.id} | {blk.type}]\n{blk.content.strip()}"
+            if used_chars + len(entry) + 2 > per_doc_budget:
+                truncated = True
+                continue
+            seen_ids.add(blk.id)
+            chosen.append(blk)
+            used_chars += len(entry) + 2
+
+        chosen.sort(key=lambda b: (b.page_index, b.bbox[1]))
+        section_lines = [f"### 文档 {ref}：《{task.file_name}》"]
+        for blk in chosen:
+            section_lines.append(
+                f"[{ref} · P{blk.page_index} · #{blk.id} | {blk.type}]\n{blk.content.strip()}"
+            )
+        catalog_parts.append("\n\n".join(section_lines))
+
+    system_prompt = (
+        "你是 PrismDoc 的多文档对比研究助手。用户同时选中了以下多篇已解析文档：\n"
+        + "\n".join(doc_meta_lines)
+        + "\n\n回答要求：\n"
+        "1. 结合多篇文档原文进行横向对比、归纳或问答，明确指出每篇文档的异同点与数据来源。\n"
+        "2. 凡引用某篇文档的观点、数据、公式或表格，请在句末使用 `[D文档序号 · P页码 · #区块ID]` 格式标明出处（例如 `[D1 · P3 · #b_012]`），以便用户跨文档一键高亮原图红框。\n"
+        "3. 善用 Markdown 对比表格与 LaTeX 公式（$...$ / $$...$$），内容严谨精炼。\n\n"
+        "--- 多文档区块索引 ---\n"
+        + "\n\n".join(catalog_parts)
+    )
+
+    api_messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    for msg in history[-12:]:
+        text = msg.content.strip()
+        if text:
+            api_messages.append({"role": msg.role, "content": text})
+
+    reply = _call_chat_completion(
+        endpoint=endpoint,
+        headers=headers,
+        model=model,
+        messages=api_messages,
+        temperature=0.3,
+    )
+
+    # Extract cross-document citations like [D1 · P3 · #b_012]
+    citations: list[CollectionCitation] = []
+    seen_cite: set[tuple[str, str]] = set()
+    cite_pat = re.compile(r"\[(D\d+)\s*[·•,:\s-]*\s*(?:P\d+\s*[·•,:\s-]*\s*)?#?([A-Za-z0-9_:-]+)\]")
+    for match in cite_pat.finditer(reply):
+        ref = match.group(1)
+        bid = match.group(2)
+        entry = doc_ref_map.get(ref)
+        if not entry:
+            continue
+        task, _, by_id = entry
+        blk = by_id.get(bid)
+        if not blk or (task.id, blk.id) in seen_cite:
+            continue
+        seen_cite.add((task.id, blk.id))
+        snippet = re.sub(r"\s+", " ", blk.content).strip()
+        if len(snippet) > 90:
+            snippet = snippet[:90] + "..."
+        citations.append(
+            CollectionCitation(
+                docRef=ref,
+                taskId=task.id,
+                fileName=task.file_name,
+                blockId=blk.id,
+                pageIndex=blk.page_index,
+                blockType=blk.type,
+                snippet=snippet,
+            )
+        )
+
+    return CollectionChatResponse(
         model=model,
         reply=reply,
         citations=citations,

@@ -50,6 +50,8 @@ interface AppState {
   rightPaneWidthPercent: number;
   isSettingsOpen: boolean;
   isOnboardingOpen: boolean;
+  isCollectionChatOpen: boolean;
+  collectionChatTaskIds: string[];
   toastMessage: string | null;
 
   // Bilingual block translation
@@ -108,6 +110,8 @@ interface AppState {
   setRightPaneWidthPercent: (pct: number) => void;
   setSettingsOpen: (open: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
+  openCollectionChat: (taskIds?: string[]) => void;
+  setCollectionChatOpen: (open: boolean) => void;
   setBilingualMode: (enabled: boolean) => void;
   setBilingualTargetLang: (lang: 'zh' | 'en') => void;
   translateDocumentBlocks: (
@@ -256,6 +260,8 @@ export const useAppStore = create<AppState>((set, get) => {
     rightPaneWidthPercent: 42,
     isSettingsOpen: false,
     isOnboardingOpen: false,
+    isCollectionChatOpen: false,
+    collectionChatTaskIds: [],
     toastMessage: null,
 
     bilingualMode: false,
@@ -437,6 +443,18 @@ export const useAppStore = create<AppState>((set, get) => {
 
     setSettingsOpen: (open) => set({ isSettingsOpen: open }),
     setOnboardingOpen: (open) => set({ isOnboardingOpen: open }),
+    openCollectionChat: (taskIds) => {
+      const completed = get()
+        .tasks.filter((t) => t.status === 'completed')
+        .map((t) => t.id);
+      const chosen =
+        taskIds && taskIds.length > 0 ? taskIds : completed.slice(0, 5);
+      set({
+        collectionChatTaskIds: chosen,
+        isCollectionChatOpen: true,
+      });
+    },
+    setCollectionChatOpen: (open) => set({ isCollectionChatOpen: open }),
     setBilingualMode: (enabled) => set({ bilingualMode: enabled }),
     setBilingualTargetLang: (lang) => set({ bilingualTargetLang: lang }),
 

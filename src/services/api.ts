@@ -3,6 +3,7 @@ import type {
   AiChatResponse,
   AiProcessResponse,
   ChatMessage,
+  CollectionChatResponse,
   GlobalSearchHit,
   McpConfigResponse,
   ModelsStatusResponse,
@@ -12,11 +13,13 @@ import type {
   PublishTarget,
   RegionReocrResponse,
   ReocrMode,
+  SemanticIndexStats,
   SidecarHealth,
   TaskItem,
   TaskStatus,
   TranslateBlocksResponse,
   WatchStatusResponse,
+  WebhookTestResponse,
 } from '@/types/types';
 
 export type ExportFormat =
@@ -200,9 +203,39 @@ export class SidecarApiClient {
     return res.blob();
   }
 
-  async globalSearch(query: string, limit = 40): Promise<GlobalSearchHit[]> {
-    const qs = new URLSearchParams({ q: query, limit: String(limit) });
+  async globalSearch(
+    query: string,
+    limit = 40,
+    mode: 'keyword' | 'semantic' | 'hybrid' = 'hybrid',
+  ): Promise<GlobalSearchHit[]> {
+    const qs = new URLSearchParams({ q: query, limit: String(limit), mode });
     return this.request<GlobalSearchHit[]>(`/api/search?${qs.toString()}`);
+  }
+
+  async getSemanticIndexStats(): Promise<SemanticIndexStats> {
+    return this.request<SemanticIndexStats>('/api/search/stats');
+  }
+
+  async reindexSemanticVectors(): Promise<SemanticIndexStats> {
+    return this.request<SemanticIndexStats>('/api/search/reindex', {
+      method: 'POST',
+    });
+  }
+
+  async chatWithCollection(
+    taskIds: string[],
+    messages: ChatMessage[],
+  ): Promise<CollectionChatResponse> {
+    return this.request<CollectionChatResponse>('/api/collection/chat', {
+      method: 'POST',
+      body: JSON.stringify({ taskIds, messages }),
+    });
+  }
+
+  async testWebhook(): Promise<WebhookTestResponse> {
+    return this.request<WebhookTestResponse>('/api/webhook/test', {
+      method: 'POST',
+    });
   }
 
   async getWatchStatus(): Promise<WatchStatusResponse> {

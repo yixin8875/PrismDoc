@@ -15,7 +15,12 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
-from .ai_service import run_ai_analysis, run_ai_chat, translate_document_blocks
+from .ai_service import (
+    run_ai_analysis,
+    run_ai_chat,
+    run_collection_chat,
+    translate_document_blocks,
+)
 from .config import load_config, save_config
 from .exporters import (
     build_batch_export_zip,
@@ -30,12 +35,16 @@ from .model_manager import model_manager
 from .pdf_renderer import render_page_thumbnail_to_jpeg, render_page_to_png
 from .queue_manager import TaskQueueManager
 from .reocr_service import reocr_page_region
+from .semantic_service import hybrid_search, reindex_all_documents
+from .webhook_service import send_test_webhook
 from .schemas import (
     AiChatRequest,
     AiChatResponse,
     AiProcessRequest,
     AiProcessResponse,
     BatchExportRequest,
+    CollectionChatRequest,
+    CollectionChatResponse,
     CreateTaskRequest,
     GlobalSearchHit,
     McpConfigResponse,
@@ -48,12 +57,14 @@ from .schemas import (
     RegionReocrRequest,
     RegionReocrResponse,
     RetryTaskRequest,
+    SemanticIndexStats,
     SidecarHealth,
     TaskItem,
     TranslateBlocksRequest,
     TranslateBlocksResponse,
     UpdateBlockRequest,
     WatchStatusResponse,
+    WebhookTestResponse,
 )
 from .watch_folder import WatchFolderService
 
@@ -469,11 +480,80 @@ def batch_export_tasks(payload: BatchExportRequest) -> Response:
 
 
 @app.get("/api/search", response_model=list[GlobalSearchHit])
-def global_search(
+async def global_search(
     q: str = Query(default="", min_length=1),
     limit: int = Query(default=40, ge=1, le=100),
+    mode: Literal["keyword", "semantic", "hybrid"] = Query(default="hybrid"),
 ) -> list[GlobalSearchHit]:
-    return queue_manager.search_blocks(q, limit=limit)
+    if mode == "keyword":
+        return queue_manager.search_blocks(q, limit=limit)
+    cfg = load_config()
+    return await asyncio.to_thread(
+        hybrid_search,
+        queue_manager.get_storage(),
+        q,
+        cfg,
+        limit,
+        mode,
+    )
+
+
+@app.get("/api/search/stats", response_model=SemanticIndexStats)
+def get_semantic_index_stats() -> SemanticIndexStats:
+    return queue_manager.get_storage().get_embedding_stats()
+
+
+@app.post("/api/search/reindex", response_model=SemanticIndexStats)
+async def reindex_semantic_vectors() -> SemanticIndexStats:
+    cfg = load_config()
+    try:
+        return await asyncio.to_thread(
+            reindex_all_documents, queue_manager.get_storage(), cfg
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"重建语义向量索引失败：{exc}") from exc
+
+
+@app.post("/api/collection/chat", response_model=CollectionChatResponse)
+async def chat_with_collection(
+    payload: CollectionChatRequest,
+) -> CollectionChatResponse:
+    if not payload.task_ids:
+        raise HTTPException(status_code=400, detail="请至少选择 1 篇已完成文档")
+    items: list[tuple[TaskItem, ParsedDocument]] = []
+    for tid in payload.task_ids:
+        t = queue_manager.get_task(tid)
+        d = queue_manager.get_result(tid)
+        if t and d:
+            items.append((t, d))
+    if not items:
+        raise HTTPException(status_code=404, detail="所选文档尚未解析完成")
+    cfg = load_config()
+    try:
+        return await asyncio.to_thread(
+            run_collection_chat,
+            items,
+            queue_manager.get_storage(),
+            cfg,
+            payload.messages,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"多文档对比伴读异常：{exc}") from exc
+
+
+@app.post("/api/webhook/test", response_model=WebhookTestResponse)
+async def test_webhook() -> WebhookTestResponse:
+    cfg = load_config()
+    try:
+        return await asyncio.to_thread(send_test_webhook, cfg)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Webhook 测试失败：{exc}") from exc
 
 
 @app.get("/api/watch/status", response_model=WatchStatusResponse)

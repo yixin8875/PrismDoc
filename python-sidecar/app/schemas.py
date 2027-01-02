@@ -93,6 +93,22 @@ class ParseConfig(BaseModel):
     auto_pipeline_auto_export: Literal[
         "none", "md", "bilingual_md", "docx", "obsidian"
     ] = Field(default="none", alias="autoPipelineAutoExport")
+    # v0.5.0: Local Hybrid Semantic Search (SQLite Vector Embeddings)
+    embedding_enabled: bool = Field(default=False, alias="embeddingEnabled")
+    embedding_base_url: str = Field(default="", alias="embeddingBaseUrl")
+    embedding_api_key: Optional[str] = Field(default=None, alias="embeddingApiKey")
+    embedding_model: str = Field(
+        default="text-embedding-3-small", alias="embeddingModel"
+    )
+    # v0.5.0: Generic Webhook Callback (Dify / RAGFlow / FastGPT / n8n)
+    webhook_enabled: bool = Field(default=False, alias="webhookEnabled")
+    webhook_url: str = Field(default="", alias="webhookUrl")
+    webhook_secret: Optional[str] = Field(default=None, alias="webhookSecret")
+    webhook_header_name: str = Field(default="", alias="webhookHeaderName")
+    webhook_header_value: Optional[str] = Field(default=None, alias="webhookHeaderValue")
+    webhook_include_rag_chunks: bool = Field(
+        default=True, alias="webhookIncludeRagChunks"
+    )
     # v0.3.0: Knowledge base direct push & S3/R2/OSS image hosting
     obsidian_vault_dir: str = Field(default="", alias="obsidianVaultDir")
     obsidian_subfolder: str = Field(default="PrismDoc", alias="obsidianSubfolder")
@@ -236,6 +252,18 @@ class GlobalSearchHit(BaseModel):
     page_index: int = Field(alias="pageIndex")
     block_type: BlockType = Field(alias="blockType")
     snippet: str
+    score: Optional[float] = None
+    match_type: Literal["keyword", "semantic", "hybrid"] = Field(
+        default="keyword", alias="matchType"
+    )
+
+    model_config = {"populate_by_name": True}
+
+
+class SemanticIndexStats(BaseModel):
+    indexed_blocks: int = Field(alias="indexedBlocks")
+    indexed_tasks: int = Field(alias="indexedTasks")
+    model: Optional[str] = None
 
     model_config = {"populate_by_name": True}
 
@@ -362,5 +390,39 @@ class RegionReocrResponse(BaseModel):
     engine: str
     block: ParsedBlock
     document: ParsedDocument
+
+    model_config = {"populate_by_name": True}
+
+
+class CollectionChatRequest(BaseModel):
+    task_ids: list[str] = Field(alias="taskIds")
+    messages: list[ChatMessage]
+
+    model_config = {"populate_by_name": True}
+
+
+class CollectionCitation(BaseModel):
+    doc_ref: str = Field(alias="docRef")
+    task_id: str = Field(alias="taskId")
+    file_name: str = Field(alias="fileName")
+    block_id: str = Field(alias="blockId")
+    page_index: int = Field(alias="pageIndex")
+    block_type: BlockType = Field(alias="blockType")
+    snippet: str
+
+    model_config = {"populate_by_name": True}
+
+
+class CollectionChatResponse(BaseModel):
+    model: str
+    reply: str
+    citations: list[CollectionCitation]
+    truncated: bool = False
+
+
+class WebhookTestResponse(BaseModel):
+    ok: bool
+    status_code: int = Field(alias="statusCode")
+    message: str
 
     model_config = {"populate_by_name": True}

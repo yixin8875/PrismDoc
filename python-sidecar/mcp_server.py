@@ -20,11 +20,13 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.config import load_config  # noqa: E402
 from app.exporters import build_rag_chunks  # noqa: E402
+from app.semantic_service import hybrid_search  # noqa: E402
 from app.storage import TaskStorage  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "prismdoc", "version": "0.1.0"}
+SERVER_INFO = {"name": "prismdoc", "version": "0.5.0"}
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -39,12 +41,29 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "prismdoc_search",
-        "description": "Full-text search across all PrismDoc parsed documents (supports Chinese and English).",
+        "description": "Full-text keyword search across all PrismDoc parsed documents (supports Chinese and English).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Keyword or phrase to search for."},
                 "limit": {"type": "integer", "default": 20},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "prismdoc_semantic_search",
+        "description": "Hybrid semantic + keyword search across all PrismDoc parsed documents using local SQLite vector embeddings (supports cross-lingual natural language queries).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Natural language query or concept."},
+                "limit": {"type": "integer", "default": 15},
+                "mode": {
+                    "type": "string",
+                    "enum": ["hybrid", "semantic", "keyword"],
+                    "default": "hybrid",
+                },
             },
             "required": ["query"],
         },
@@ -99,6 +118,16 @@ def handle_tool_call(storage: TaskStorage, name: str, arguments: dict[str, Any])
         query = str(arguments.get("query") or "").strip()
         limit = max(1, min(100, int(arguments.get("limit", 20))))
         hits = storage.search_blocks(query, limit=limit)
+        payload = [h.model_dump(by_alias=True) for h in hits]
+        return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
+
+    if name == "prismdoc_semantic_search":
+        query = str(arguments.get("query") or "").strip()
+        limit = max(1, min(50, int(arguments.get("limit", 15))))
+        mode_raw = str(arguments.get("mode") or "hybrid")
+        mode = mode_raw if mode_raw in ("hybrid", "semantic", "keyword") else "hybrid"
+        cfg = load_config()
+        hits = hybrid_search(storage=storage, query=query, config=cfg, limit=limit, mode=mode)  # type: ignore[arg-type]
         payload = [h.model_dump(by_alias=True) for h in hits]
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
 

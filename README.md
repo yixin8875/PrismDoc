@@ -86,7 +86,8 @@ PrismDoc 内置零依赖本地 `stdio` **MCP Server**（[`python-sidecar/mcp_ser
 | MCP 工具名 | 功能 |
 | --- | --- |
 | `prismdoc_list_documents` | 列出 PrismDoc 本地库中所有已解析文档及状态 |
-| `prismdoc_search` | 跨文档全文检索，返回命中页码、区块类型与上下文片段 |
+| `prismdoc_search` | 跨文档全文关键词检索，返回命中页码、区块类型与上下文片段 |
+| `prismdoc_semantic_search` | 基于本地 SQLite 向量索引的混合语义检索（支持跨语种自然语言召回） |
 | `prismdoc_read_document` | 读取指定文档全文或按页码区间截取 Markdown |
 | `prismdoc_get_rag_chunks` | 获取按标题层级切分好的结构化 RAG 切片数组 |
 

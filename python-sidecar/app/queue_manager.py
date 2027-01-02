@@ -310,70 +310,93 @@ class TaskQueueManager:
                 )
         return doc
 
+    def get_storage(self) -> TaskStorage:
+        return self._storage
+
     def _run_auto_post_pipeline(
         self,
         task: TaskItem,
         doc: ParsedDocument,
         config: ParseConfig,
     ) -> Optional[str]:
-        if not config.auto_pipeline_enabled:
-            return None
         notes: list[str] = []
         out_dir = Path(task.output_dir) if task.output_dir else None
         stem = Path(task.file_name).stem or task.id
 
-        # 1. Optional AI Prompt Template execution
-        tpl_id = (config.auto_pipeline_template_id or "").strip()
-        if tpl_id and out_dir and out_dir.is_dir():
-            tpl = next((t for t in config.ai_templates if t.id == tpl_id), None)
-            if tpl:
-                try:
-                    from .ai_service import run_ai_analysis
-
-                    res = run_ai_analysis(
-                        task=task,
-                        doc=doc,
-                        config=config,
-                        action="extract_json" if tpl.output_format == "json" else "custom",
-                        prompt=tpl.prompt,
-                    )
-                    ext = "json" if tpl.output_format == "json" else "md"
-                    (out_dir / f"{stem}_{tpl.id}.{ext}").write_text(
-                        res.content, encoding="utf-8"
-                    )
-                    notes.append(f"模板「{tpl.name}」已归档")
-                except Exception as exc:
-                    notes.append(f"模板未执行({str(exc)[:40]})")
-
-        # 2. Optional automated export / Obsidian direct push
-        auto_exp = config.auto_pipeline_auto_export
-        if auto_exp != "none" and out_dir and out_dir.is_dir():
+        # 0. Optional Semantic Vector Indexing (v0.5.0)
+        if config.embedding_enabled:
             try:
-                from .exporters import build_bilingual_markdown, build_docx_bytes
-                from .publisher import publish_to_obsidian
+                from .semantic_service import index_document_embeddings
 
-                if auto_exp == "docx":
-                    (out_dir / f"{stem}.docx").write_bytes(
-                        build_docx_bytes(task, doc, out_dir, include_bilingual=True)
-                    )
-                    notes.append("自动导出 Word")
-                elif auto_exp == "bilingual_md":
-                    (out_dir / f"{stem}_bilingual.md").write_text(
-                        build_bilingual_markdown(task, doc, out_dir, embed_images=True),
-                        encoding="utf-8",
-                    )
-                    notes.append("自动导出双语 MD")
-                elif auto_exp == "obsidian":
-                    publish_to_obsidian(
-                        task,
-                        doc,
-                        config,
-                        include_bilingual=True,
-                        upload_images=bool(config.image_host_enabled),
-                    )
-                    notes.append("已写入 Obsidian")
+                indexed_n = index_document_embeddings(self._storage, doc, config)
+                if indexed_n > 0:
+                    notes.append(f"语义索引 {indexed_n} 块")
             except Exception as exc:
-                notes.append(f"自动导出跳过({str(exc)[:36]})")
+                notes.append(f"语义索引跳过({str(exc)[:32]})")
+
+        if config.auto_pipeline_enabled:
+            # 1. Optional AI Prompt Template execution
+            tpl_id = (config.auto_pipeline_template_id or "").strip()
+            if tpl_id and out_dir and out_dir.is_dir():
+                tpl = next((t for t in config.ai_templates if t.id == tpl_id), None)
+                if tpl:
+                    try:
+                        from .ai_service import run_ai_analysis
+
+                        res = run_ai_analysis(
+                            task=task,
+                            doc=doc,
+                            config=config,
+                            action="extract_json" if tpl.output_format == "json" else "custom",
+                            prompt=tpl.prompt,
+                        )
+                        ext = "json" if tpl.output_format == "json" else "md"
+                        (out_dir / f"{stem}_{tpl.id}.{ext}").write_text(
+                            res.content, encoding="utf-8"
+                        )
+                        notes.append(f"模板「{tpl.name}」已归档")
+                    except Exception as exc:
+                        notes.append(f"模板未执行({str(exc)[:40]})")
+
+            # 2. Optional automated export / Obsidian direct push
+            auto_exp = config.auto_pipeline_auto_export
+            if auto_exp != "none" and out_dir and out_dir.is_dir():
+                try:
+                    from .exporters import build_bilingual_markdown, build_docx_bytes
+                    from .publisher import publish_to_obsidian
+
+                    if auto_exp == "docx":
+                        (out_dir / f"{stem}.docx").write_bytes(
+                            build_docx_bytes(task, doc, out_dir, include_bilingual=True)
+                        )
+                        notes.append("自动导出 Word")
+                    elif auto_exp == "bilingual_md":
+                        (out_dir / f"{stem}_bilingual.md").write_text(
+                            build_bilingual_markdown(task, doc, out_dir, embed_images=True),
+                            encoding="utf-8",
+                        )
+                        notes.append("自动导出双语 MD")
+                    elif auto_exp == "obsidian":
+                        publish_to_obsidian(
+                            task,
+                            doc,
+                            config,
+                            include_bilingual=True,
+                            upload_images=bool(config.image_host_enabled),
+                        )
+                        notes.append("已写入 Obsidian")
+                except Exception as exc:
+                    notes.append(f"自动导出跳过({str(exc)[:36]})")
+
+        # 3. Optional Generic Webhook Callback (v0.5.0: Dify / RAGFlow / FastGPT / n8n)
+        if config.webhook_enabled and (config.webhook_url or "").strip():
+            try:
+                from .webhook_service import send_document_webhook
+
+                code = send_document_webhook(task, doc, config)
+                notes.append(f"Webhook 已回调({code})")
+            except Exception as exc:
+                notes.append(f"Webhook 失败({str(exc)[:32]})")
 
         return " · ".join(notes) if notes else None
 

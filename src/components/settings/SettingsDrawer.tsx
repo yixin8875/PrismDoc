@@ -30,6 +30,7 @@ import type {
   ModelsStatusResponse,
   ParseConfig,
   ParseTier,
+  SemanticIndexStats,
   WatchStatusResponse,
 } from '@/types/types';
 import { PrismDocLogo } from '../layout/PrismDocLogo';
@@ -200,6 +201,11 @@ export function SettingsDrawer() {
     null,
   );
   const [mcpConfig, setMcpConfig] = useState<McpConfigResponse | null>(null);
+  const [semanticStats, setSemanticStats] = useState<SemanticIndexStats | null>(
+    null,
+  );
+  const [reindexing, setReindexing] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
   const [modelSource, setModelSource] = useState<'modelscope' | 'huggingface'>(
     'modelscope',
   );
@@ -212,14 +218,16 @@ export function SettingsDrawer() {
   const fetchSidecarMeta = useCallback(async () => {
     if (!apiClient) return;
     try {
-      const [status, watch, mcp] = await Promise.all([
+      const [status, watch, mcp, sem] = await Promise.all([
         apiClient.getModelsStatus(),
         apiClient.getWatchStatus(),
         apiClient.getMcpConfig(),
+        apiClient.getSemanticIndexStats(),
       ]);
       setModelsStatus(status);
       setWatchStatus(watch);
       setMcpConfig(mcp);
+      setSemanticStats(sem);
     } catch {
       // Ignore if sidecar offline
     }
@@ -1016,6 +1024,115 @@ export function SettingsDrawer() {
                     </button>
                   </div>
                 </div>
+
+                {/* Local Hybrid Semantic Vector Embedding Settings */}
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold text-gray-800 dark:text-gray-200 cursor-pointer">
+                    <span>本地混合语义检索（SQLite Vector Embedding）</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.embeddingEnabled)}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          embeddingEnabled: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-gray-300 accent-brand-500"
+                    />
+                  </label>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                    开启后自动为解析文档建立本地向量索引，支持跨语种自然语言检索、多文档对比召回与 MCP{' '}
+                    <code className="font-mono">prismdoc_semantic_search</code>。留空 Base URL / Key 默认复用上方 AI 接口。
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { label: 'OpenAI Small', url: '', model: 'text-embedding-3-small' },
+                        { label: 'Ollama bge-m3', url: 'http://127.0.0.1:11434/v1', model: 'bge-m3' },
+                        { label: 'Ollama nomic', url: 'http://127.0.0.1:11434/v1', model: 'nomic-embed-text' },
+                      ] as const
+                    ).map((pre) => (
+                      <button
+                        key={pre.label}
+                        type="button"
+                        onClick={() =>
+                          setDraft((p) => ({
+                            ...p,
+                            embeddingEnabled: true,
+                            embeddingBaseUrl: pre.url,
+                            embeddingModel: pre.model,
+                          }))
+                        }
+                        className="px-2 py-0.5 rounded-md text-[11px] bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border hover:border-brand-500 text-gray-700 dark:text-gray-300 transition"
+                      >
+                        {pre.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={draft.embeddingBaseUrl ?? ''}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          embeddingBaseUrl: e.target.value,
+                        }))
+                      }
+                      placeholder="Embedding Base URL（留空复用 AI 地址）"
+                      className="rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <input
+                      type="text"
+                      value={draft.embeddingModel ?? 'text-embedding-3-small'}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          embeddingModel: e.target.value,
+                        }))
+                      }
+                      placeholder="Embedding Model (如 bge-m3)"
+                      className="rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between pt-1 text-[11px]">
+                    <span className="text-gray-500 dark:text-gray-400 font-mono">
+                      已索引：{semanticStats?.indexedTasks ?? 0} 篇文档 ·{' '}
+                      {semanticStats?.indexedBlocks ?? 0} 个区块
+                    </span>
+                    <button
+                      type="button"
+                      disabled={reindexing || !apiClient}
+                      onClick={async () => {
+                        if (!apiClient) return;
+                        setReindexing(true);
+                        try {
+                          await saveConfig(draft);
+                          const stats = await apiClient.reindexSemanticVectors();
+                          setSemanticStats(stats);
+                          showToast(
+                            `全库语义索引已重建（${stats.indexedTasks} 篇 / ${stats.indexedBlocks} 块）`,
+                          );
+                        } catch (err) {
+                          showToast(
+                            `重建索引失败：${err instanceof Error ? err.message : String(err)}`,
+                          );
+                        } finally {
+                          setReindexing(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-brand-500/15 hover:bg-brand-500 hover:text-white text-brand-600 dark:text-brand-400 font-medium flex items-center gap-1 disabled:opacity-50 transition"
+                    >
+                      {reindexing ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3 h-3" />
+                      )}
+                      <span>{reindexing ? '索引重建中...' : '保存并重建全库向量'}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1337,6 +1454,121 @@ export function SettingsDrawer() {
                           <option value="bilingual_md">自动导出双语 MD</option>
                           <option value="obsidian">自动写入 Obsidian Vault</option>
                         </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Generic Webhook Callback (Dify / RAGFlow / FastGPT / n8n) */}
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-3">
+                  <label className="flex items-center justify-between text-xs font-semibold text-gray-800 dark:text-gray-200 cursor-pointer">
+                    <span>通用 Webhook 回调（对接 Dify / RAGFlow / FastGPT / n8n）</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.webhookEnabled)}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          webhookEnabled: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-gray-300 accent-brand-500"
+                    />
+                  </label>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                    文档解析完成后自动 POST 结构化 Markdown 与 RAG 切片 JSON（支持 HMAC-SHA256 签名校验与 5xx 自动重试）。
+                  </p>
+                  {draft.webhookEnabled && (
+                    <div className="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        value={draft.webhookUrl ?? ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, webhookUrl: e.target.value }))
+                        }
+                        placeholder="Webhook 接收地址 (如 https://n8n.example.com/webhook/prismdoc)"
+                        className="w-full rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-3 py-1.5 text-xs font-mono"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="password"
+                          value={draft.webhookSecret ?? ''}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              webhookSecret: e.target.value,
+                            }))
+                          }
+                          placeholder="HMAC 签名密钥（可选）"
+                          className="rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono"
+                        />
+                        <label className="flex items-center gap-2 px-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={draft.webhookIncludeRagChunks ?? true}
+                            onChange={(e) =>
+                              setDraft((p) => ({
+                                ...p,
+                                webhookIncludeRagChunks: e.target.checked,
+                              }))
+                            }
+                            className="rounded border-gray-300 accent-brand-500"
+                          />
+                          <span>附带 RAG 语义切片数组</span>
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={draft.webhookHeaderName ?? ''}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              webhookHeaderName: e.target.value,
+                            }))
+                          }
+                          placeholder="自定义 Header 名（如 Authorization）"
+                          className="rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono"
+                        />
+                        <input
+                          type="password"
+                          value={draft.webhookHeaderValue ?? ''}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              webhookHeaderValue: e.target.value,
+                            }))
+                          }
+                          placeholder="自定义 Header 值（如 Bearer xxx）"
+                          className="rounded-lg bg-white dark:bg-black/25 border border-gray-200 dark:border-surface-border px-2.5 py-1.5 text-xs font-mono"
+                        />
+                      </div>
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          disabled={testingWebhook || !apiClient}
+                          onClick={async () => {
+                            if (!apiClient) return;
+                            setTestingWebhook(true);
+                            try {
+                              await apiClient.updateConfig(draft);
+                              const res = await apiClient.testWebhook();
+                              showToast(res.message);
+                            } catch (err) {
+                              showToast(
+                                `Webhook 测试失败：${err instanceof Error ? err.message : String(err)}`,
+                              );
+                            } finally {
+                              setTestingWebhook(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-brand-500/40 text-brand-600 dark:text-brand-400 hover:bg-brand-500 hover:text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-50 transition"
+                        >
+                          {testingWebhook && (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          )}
+                          <span>发送测试推送</span>
+                        </button>
                       </div>
                     </div>
                   )}

@@ -1,12 +1,13 @@
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
 from threading import Lock
-from typing import Iterator, Optional
+from typing import Any, Iterator, Optional
 
 from .config import get_app_data_dir
-from .schemas import GlobalSearchHit, ParseConfig, ParsedDocument, TaskItem
+from .schemas import GlobalSearchHit, ParseConfig, ParsedDocument, SemanticIndexStats, TaskItem
 
 
 class TaskStorage:
@@ -70,6 +71,18 @@ class TaskStorage:
                     FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
                 );
                 CREATE INDEX IF NOT EXISTS idx_blocks_task ON task_blocks_index(task_id);
+
+                CREATE TABLE IF NOT EXISTS block_embeddings (
+                    task_id TEXT NOT NULL,
+                    block_id TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    dim INTEGER NOT NULL,
+                    vector_blob BLOB NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (task_id, block_id),
+                    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_emb_task ON block_embeddings(task_id);
                 """
             )
             # Safe schema migration for existing DBs created before Stage 1
@@ -232,22 +245,34 @@ class TaskStorage:
             )
             self._index_document_rows(conn, doc)
 
-    def search_blocks(self, query: str, limit: int = 40) -> list[GlobalSearchHit]:
+    def search_blocks(
+        self,
+        query: str,
+        limit: int = 40,
+        task_ids: Optional[list[str]] = None,
+    ) -> list[GlobalSearchHit]:
         q = query.strip()
         if not q:
             return []
         like_pat = f"%{q.lower()}%"
+        params: list[Any] = [like_pat]
+        where_extra = ""
+        if task_ids:
+            placeholders = ",".join("?" for _ in task_ids)
+            where_extra = f" AND i.task_id IN ({placeholders})"
+            params.extend(task_ids)
+        params.append(max(1, min(100, limit)))
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT i.task_id, t.file_name, i.block_id, i.page_index, i.block_type, i.content
                 FROM task_blocks_index i
                 JOIN tasks t ON t.id = i.task_id
-                WHERE LOWER(i.content) LIKE ?
+                WHERE LOWER(i.content) LIKE ?{where_extra}
                 ORDER BY t.created_at DESC, i.page_index ASC
                 LIMIT ?
                 """,
-                (like_pat, max(1, min(100, limit))),
+                tuple(params),
             ).fetchall()
 
         hits: list[GlobalSearchHit] = []
@@ -272,9 +297,73 @@ class TaskStorage:
                     pageIndex=row["page_index"],
                     blockType=row["block_type"],
                     snippet=snippet,
+                    matchType="keyword",
                 )
             )
         return hits
+
+    def save_block_embeddings(
+        self,
+        task_id: str,
+        model: str,
+        items: list[tuple[str, int, bytes]],
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM block_embeddings WHERE task_id = ?", (task_id,))
+            if items:
+                conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO block_embeddings
+                    (task_id, block_id, model, dim, vector_blob, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    [(task_id, bid, model, dim, blob, now) for bid, dim, blob in items],
+                )
+
+    def load_block_embeddings(
+        self,
+        task_ids: Optional[list[str]] = None,
+        model: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if task_ids:
+            placeholders = ",".join("?" for _ in task_ids)
+            clauses.append(f"e.task_id IN ({placeholders})")
+            params.extend(task_ids)
+        if model:
+            clauses.append("e.model = ?")
+            params.append(model)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    e.task_id, t.file_name, e.block_id, e.model, e.dim, e.vector_blob,
+                    i.page_index, i.block_type, i.content
+                FROM block_embeddings e
+                JOIN tasks t ON t.id = e.task_id
+                JOIN task_blocks_index i ON i.task_id = e.task_id AND i.block_id = e.block_id
+                {where_sql}
+                """,
+                tuple(params),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_embedding_stats(self) -> SemanticIndexStats:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt, COUNT(DISTINCT task_id) AS tcnt, MAX(model) AS mdl
+                FROM block_embeddings
+                """
+            ).fetchone()
+        return SemanticIndexStats(
+            indexedBlocks=int(row["cnt"] or 0) if row else 0,
+            indexedTasks=int(row["tcnt"] or 0) if row else 0,
+            model=row["mdl"] if row else None,
+        )
 
     def load_result(self, task_id: str) -> Optional[ParsedDocument]:
         with self._lock, self._connect() as conn:
@@ -291,11 +380,13 @@ class TaskStorage:
 
     def delete_result(self, task_id: str) -> None:
         with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM block_embeddings WHERE task_id = ?", (task_id,))
             conn.execute("DELETE FROM task_blocks_index WHERE task_id = ?", (task_id,))
             conn.execute("DELETE FROM task_results WHERE task_id = ?", (task_id,))
 
     def delete_task(self, task_id: str) -> None:
         with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM block_embeddings WHERE task_id = ?", (task_id,))
             conn.execute("DELETE FROM task_blocks_index WHERE task_id = ?", (task_id,))
             conn.execute("DELETE FROM task_results WHERE task_id = ?", (task_id,))
             conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))

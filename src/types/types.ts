@@ -53,6 +53,16 @@ export interface ParseConfig {
   autoPipelineEnabled?: boolean;
   autoPipelineTemplateId?: string | null;
   autoPipelineAutoExport?: 'none' | 'md' | 'bilingual_md' | 'docx' | 'obsidian';
+  embeddingEnabled?: boolean;
+  embeddingBaseUrl?: string;
+  embeddingApiKey?: string;
+  embeddingModel?: string;
+  webhookEnabled?: boolean;
+  webhookUrl?: string;
+  webhookSecret?: string;
+  webhookHeaderName?: string;
+  webhookHeaderValue?: string;
+  webhookIncludeRagChunks?: boolean;
   obsidianVaultDir?: string;
   obsidianSubfolder?: string;
   notionApiKey?: string;
@@ -152,6 +162,37 @@ export interface GlobalSearchHit {
   pageIndex: number;
   blockType: BlockType;
   snippet: string;
+  score?: number;
+  matchType?: 'keyword' | 'semantic' | 'hybrid';
+}
+
+export interface SemanticIndexStats {
+  indexedBlocks: number;
+  indexedTasks: number;
+  model?: string | null;
+}
+
+export interface CollectionCitation {
+  docRef: string;
+  taskId: string;
+  fileName: string;
+  blockId: string;
+  pageIndex: number;
+  blockType: BlockType;
+  snippet: string;
+}
+
+export interface CollectionChatResponse {
+  model: string;
+  reply: string;
+  citations: CollectionCitation[];
+  truncated: boolean;
+}
+
+export interface WebhookTestResponse {
+  ok: boolean;
+  statusCode: number;
+  message: string;
 }
 
 export interface WatchStatusResponse {

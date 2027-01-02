@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { CheckCircle2 } from 'lucide-react';
+import { CollectionChatModal } from '@/components/collection/CollectionChatModal';
 import { SplitWorkspace } from '@/components/layout/SplitWorkspace';
 import { StatusBanner } from '@/components/layout/StatusBanner';
 import { TopBar } from '@/components/layout/TopBar';
@@ -34,6 +35,7 @@ export function App() {
       <SplitWorkspace />
       <SettingsDrawer />
       <OnboardingModal />
+      <CollectionChatModal />
 
       {/* Bottom-center pill Toast */}
       {toastMessage && (
