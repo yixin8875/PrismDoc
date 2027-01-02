@@ -2,8 +2,11 @@ import type {
   AiAction,
   AiChatResponse,
   AiProcessResponse,
+  CacheClearResponse,
   ChatMessage,
   CollectionChatResponse,
+  ConnectivityCheckItem,
+  DiagnosticsReport,
   GlobalSearchHit,
   McpConfigResponse,
   ModelsStatusResponse,
@@ -236,6 +239,23 @@ export class SidecarApiClient {
     return this.request<WebhookTestResponse>('/api/webhook/test', {
       method: 'POST',
     });
+  }
+
+  async getDiagnostics(): Promise<DiagnosticsReport> {
+    return this.request<DiagnosticsReport>('/api/diagnostics');
+  }
+
+  async clearRenderCache(): Promise<CacheClearResponse> {
+    return this.request<CacheClearResponse>('/api/diagnostics/clear-cache', {
+      method: 'POST',
+    });
+  }
+
+  async checkConnectivity(): Promise<ConnectivityCheckItem[]> {
+    return this.request<ConnectivityCheckItem[]>(
+      '/api/diagnostics/check-connectivity',
+      { method: 'POST' },
+    );
   }
 
   async getWatchStatus(): Promise<WatchStatusResponse> {

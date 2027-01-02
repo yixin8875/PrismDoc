@@ -22,6 +22,12 @@ from .ai_service import (
     translate_document_blocks,
 )
 from .config import load_config, save_config
+from .diagnostics import (
+    build_diagnostics_report,
+    check_endpoints_connectivity,
+    clear_render_cache,
+    install_diagnostics_logging,
+)
 from .exporters import (
     build_batch_export_zip,
     build_bilingual_html,
@@ -43,9 +49,12 @@ from .schemas import (
     AiProcessRequest,
     AiProcessResponse,
     BatchExportRequest,
+    CacheClearResponse,
     CollectionChatRequest,
     CollectionChatResponse,
+    ConnectivityCheckItem,
     CreateTaskRequest,
+    DiagnosticsReport,
     GlobalSearchHit,
     McpConfigResponse,
     ModelDownloadRequest,
@@ -134,6 +143,7 @@ def detect_mineru_version() -> tuple[str, Literal["mock", "real"]]:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    install_diagnostics_logging()
     watch_service.start()
     yield
     watch_service.stop()
@@ -142,7 +152,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="PrismDoc Sidecar",
-    version="0.1.0",
+    version="1.0.0",
     lifespan=lifespan,
 )
 
@@ -554,6 +564,27 @@ async def test_webhook() -> WebhookTestResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Webhook 测试失败：{exc}") from exc
+
+
+@app.get("/api/diagnostics", response_model=DiagnosticsReport)
+def get_diagnostics() -> DiagnosticsReport:
+    cfg = load_config()
+    health_data = health()
+    return build_diagnostics_report(queue_manager.get_storage(), cfg, health_data)
+
+
+@app.post("/api/diagnostics/clear-cache", response_model=CacheClearResponse)
+def post_clear_cache() -> CacheClearResponse:
+    return clear_render_cache()
+
+
+@app.post(
+    "/api/diagnostics/check-connectivity",
+    response_model=list[ConnectivityCheckItem],
+)
+async def post_check_connectivity() -> list[ConnectivityCheckItem]:
+    cfg = load_config()
+    return await asyncio.to_thread(check_endpoints_connectivity, cfg)
 
 
 @app.get("/api/watch/status", response_model=WatchStatusResponse)

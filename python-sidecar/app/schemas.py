@@ -426,3 +426,48 @@ class WebhookTestResponse(BaseModel):
     message: str
 
     model_config = {"populate_by_name": True}
+
+
+class ConnectivityCheckItem(BaseModel):
+    name: str
+    url: str
+    status: Literal["ok", "error", "unconfigured"]
+    latency_ms: Optional[int] = Field(default=None, alias="latencyMs")
+    detail: str
+
+    model_config = {"populate_by_name": True}
+
+
+class DiagnosticsReport(BaseModel):
+    app_version: str = Field(alias="appVersion")
+    python_version: str = Field(alias="pythonVersion")
+    python_executable: str = Field(alias="pythonExecutable")
+    platform: str
+    mineru_mode: Literal["mock", "real"] = Field(alias="mineruMode")
+    mineru_version: str = Field(alias="mineruVersion")
+    device: str
+    device_name: str = Field(alias="deviceName")
+    data_dir: str = Field(alias="dataDir")
+    cache_dir: str = Field(alias="cacheDir")
+    output_dir: str = Field(alias="outputDir")
+    model_dir: str = Field(alias="modelDir")
+    cache_size_mb: float = Field(alias="cacheSizeMb")
+    outputs_size_mb: float = Field(alias="outputsSizeMb")
+    models_size_mb: float = Field(alias="modelsSizeMb")
+    db_size_mb: float = Field(alias="dbSizeMb")
+    tasks_total: int = Field(alias="tasksTotal")
+    tasks_completed: int = Field(alias="tasksCompleted")
+    tasks_failed: int = Field(alias="tasksFailed")
+    indexed_tasks: int = Field(alias="indexedTasks")
+    indexed_blocks: int = Field(alias="indexedBlocks")
+    recent_logs: list[str] = Field(alias="recentLogs")
+
+    model_config = {"populate_by_name": True}
+
+
+class CacheClearResponse(BaseModel):
+    freed_mb: float = Field(alias="freedMb")
+    removed_files: int = Field(alias="removedFiles")
+    message: str
+
+    model_config = {"populate_by_name": True}

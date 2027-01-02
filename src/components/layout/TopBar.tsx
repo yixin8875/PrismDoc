@@ -1,11 +1,14 @@
 import {
   ArrowUpCircle,
+  Command,
   FileText,
+  Globe,
   Moon,
   PanelLeft,
   Settings,
   Sun,
 } from 'lucide-react';
+import { t } from '@/i18n';
 import { APP_VERSION } from '@/services/updater';
 import { useAppStore } from '@/store/useAppStore';
 import { PrismDocLogo } from './PrismDocLogo';
@@ -20,6 +23,8 @@ export function TopBar() {
   const {
     theme,
     toggleTheme,
+    locale,
+    toggleLocale,
     sidebarCollapsed,
     setSidebarCollapsed,
     sidecarInfo,
@@ -27,6 +32,7 @@ export function TopBar() {
     config,
     setSettingsOpen,
     setOnboardingOpen,
+    setCommandPaletteOpen,
     activeTaskId,
     tasks,
     updateAvailableVersion,
@@ -41,22 +47,22 @@ export function TopBar() {
     sidecarInfo.status === 'starting'
       ? `v${APP_VERSION}`
       : sidecarInfo.status === 'needs_setup' || sidecarInfo.status === 'error'
-        ? '需配置'
+        ? t(locale, 'needsSetup')
         : config?.backend === 'mineru_api'
           ? 'Cloud API'
           : config?.backend === 'remote_http'
             ? 'Remote API'
             : health?.mode === 'real'
               ? `MinerU ${health.mineruVersion}`
-              : '未配置引擎';
+              : t(locale, 'noEngine');
 
   const needsSetupBadge =
     sidecarInfo.status === 'needs_setup' ||
     sidecarInfo.status === 'error' ||
-    engineBadge === '未配置引擎';
+    engineBadge === t(locale, 'noEngine');
 
   const statusMeta = !activeTask
-    ? '拖入文档开始解析'
+    ? t(locale, 'dropHint')
     : activeTask.status === 'completed'
       ? `${activeTask.pageCount || 1} 页 · 解析完成${activeTask.durationMs ? ` (${formatDuration(activeTask.durationMs)})` : ''}`
       : activeTask.status === 'processing'
@@ -108,14 +114,24 @@ export function TopBar() {
       <div className="hidden lg:flex items-center gap-2 min-w-0 max-w-[420px] text-xs text-gray-500 dark:text-gray-400 bg-gray-100/70 dark:bg-white/[0.03] px-3 py-1 rounded-full border border-gray-200/70 dark:border-surface-border">
         <FileText className="w-3.5 h-3.5 text-brand-500 shrink-0" />
         <span className="font-medium text-gray-700 dark:text-gray-200 truncate">
-          {activeTask ? activeTask.fileName : '未选择文档'}
+          {activeTask ? activeTask.fileName : t(locale, 'noDoc')}
         </span>
         <span className="text-gray-300 dark:text-gray-600 shrink-0">•</span>
         <span className="shrink-0 whitespace-nowrap">{statusMeta}</span>
       </div>
 
-      {/* Right: optional update pill + theme toggle + settings */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Right: Ctrl+K palette + optional update pill + locale + theme + settings */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => setCommandPaletteOpen(true)}
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white bg-gray-100/80 dark:bg-white/[0.04] hover:bg-gray-200/70 dark:hover:bg-white/10 border border-gray-200/70 dark:border-surface-border transition"
+          title="打开命令面板 (Ctrl+K)"
+        >
+          <Command className="w-3 h-3" />
+          <span className="font-mono text-[11px]">Ctrl+K</span>
+        </button>
+
         {updateAvailableVersion && (
           <button
             onClick={() => void installAppUpdate()}
@@ -126,11 +142,23 @@ export function TopBar() {
             <ArrowUpCircle className="w-3.5 h-3.5" />
             <span>
               {updateInstalling
-                ? `更新中 ${updateProgress}%`
-                : `升级 v${updateAvailableVersion}`}
+                ? `${t(locale, 'updatingPrefix')}${updateProgress}%`
+                : `${t(locale, 'upgradePrefix')}${updateAvailableVersion}`}
             </span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={toggleLocale}
+          className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent hover:border-gray-200 dark:hover:border-surface-border transition"
+          title="切换界面语言 (中文 / English)"
+        >
+          <Globe className="w-3.5 h-3.5" />
+          <span className="font-mono text-[11px]">
+            {locale === 'zh' ? 'EN' : '中'}
+          </span>
+        </button>
 
         <button
           onClick={toggleTheme}
@@ -143,7 +171,9 @@ export function TopBar() {
             <Moon className="w-3.5 h-3.5" />
           )}
           <span className="hidden sm:inline">
-            {theme === 'dark' ? '亮色模式' : '暗色模式'}
+            {theme === 'dark'
+              ? t(locale, 'lightMode')
+              : t(locale, 'darkMode')}
           </span>
         </button>
 
@@ -152,7 +182,7 @@ export function TopBar() {
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-white/10 dark:hover:bg-white/15 dark:text-white border border-transparent dark:border-white/10 shadow-sm transition"
         >
           <Settings className="w-3.5 h-3.5" />
-          <span>设置</span>
+          <span>{t(locale, 'settings')}</span>
         </button>
       </div>
     </header>

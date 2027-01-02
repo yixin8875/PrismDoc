@@ -1,20 +1,22 @@
 (() => {
   const REPO = 'yixin8875/PrismDoc';
-  const FALLBACK_VERSION = 'v0.5.0';
+  const FALLBACK_VERSION = 'v1.0.0';
 
   const I18N = {
     zh: {
       navFeatures: '核心能力',
       navMcp: 'MCP & RAG',
       navDownload: '下载安装',
-      pillText: '现已发布 · 支持本地混合语义检索、多文档对比与 Webhook 回调',
+      pillText: 'v1.0.0 正式版发布 · 支持 Win / macOS / Linux 全平台与诊断中心',
       heroTitle: '将复杂 PDF 还原为精准、可交互的结构化知识',
       heroSub:
-        'PrismDoc 是基于 Tauri 2 与 MinerU 4.5 打造的跨平台桌面文档解析工作台。融合本地 GPU 推理与远程 ≤200 页自动并发分片、双向 BBox 联动、Block 级双语对照翻译、RAG 切片导出与本地 MCP Server。',
+        'PrismDoc 是基于 Tauri 2 与 MinerU 4.5 打造的跨平台桌面文档解析工作台。融合本地 GPU 推理与远程 ≤200 页自动并发分片、双向 BBox 联动、局部框选重识、本地混合语义检索、多文档对比伴读、Word/RAG 导出、Webhook 回调与本地 MCP Server。',
       dlWin: '下载 Windows 安装包',
       dlMac: '下载 macOS (Apple Silicon)',
+      dlMacIntel: 'macOS (Intel)',
+      dlLinux: 'Linux (AppImage)',
       viewGh: 'GitHub 仓库',
-      heroMeta1: '支持 Windows x64 & macOS ARM64',
+      heroMeta1: '支持 Windows x64 · macOS (ARM64/Intel) · Linux',
       heroMeta2: '首次启动 uv 自动引导，无需手动配 Python',
       heroMeta3: 'Ed25519 签名在线自动更新',
       demoHint: '点击或悬浮下方 PDF 红框，体验与右侧区块的双向联动',
@@ -53,14 +55,16 @@
       navFeatures: 'Features',
       navMcp: 'MCP & RAG',
       navDownload: 'Download',
-      pillText: 'Now Available · Hybrid Semantic RAG, Multi-Doc Chat & Webhooks',
+      pillText: 'v1.0.0 Stable · Win / macOS / Linux, Ctrl+K & Diagnostics Center',
       heroTitle: 'Turn Complex PDFs into Precision Structured Knowledge',
       heroSub:
-        'PrismDoc is a cross-platform desktop workbench built with Tauri 2 & MinerU 4.5. Combining local GPU inference, automatic ≤200-page concurrent cloud chunking, bidirectional BBox sync, block-level bilingual translation, RAG exports, and a built-in MCP Server.',
+        'PrismDoc is a cross-platform desktop workbench built with Tauri 2 & MinerU 4.5. Combining local GPU inference, automatic ≤200-page concurrent cloud chunking, Region Re-OCR, local hybrid semantic RAG, multi-doc Collection Chat, Word/RAG exports, Webhooks, and a built-in MCP Server.',
       dlWin: 'Download for Windows',
       dlMac: 'Download for macOS (Apple Silicon)',
+      dlMacIntel: 'macOS (Intel)',
+      dlLinux: 'Linux (AppImage)',
       viewGh: 'View on GitHub',
-      heroMeta1: 'Windows x64 & macOS ARM64',
+      heroMeta1: 'Windows x64 · macOS (ARM64/Intel) · Linux',
       heroMeta2: 'First-run uv bootstrapper — zero manual Python setup',
       heroMeta3: 'Ed25519 signed OTA auto-updates',
       demoHint: 'Hover or click any PDF bounding box below to test bidirectional sync',
@@ -218,9 +222,18 @@ $$
   }
 
   async function hydrateLatestRelease() {
-    const fallbackWin = `https://github.com/${REPO}/releases/download/${FALLBACK_VERSION}/PrismDoc_${FALLBACK_VERSION.slice(1)}_x64-setup.exe`;
-    const fallbackMac = `https://github.com/${REPO}/releases/download/${FALLBACK_VERSION}/PrismDoc_${FALLBACK_VERSION.slice(1)}_aarch64.dmg`;
-    setDownloadLinks(FALLBACK_VERSION, fallbackWin, fallbackMac);
+    const verNum = FALLBACK_VERSION.slice(1);
+    const fallbackWin = `https://github.com/${REPO}/releases/download/${FALLBACK_VERSION}/PrismDoc_${verNum}_x64-setup.exe`;
+    const fallbackMac = `https://github.com/${REPO}/releases/download/${FALLBACK_VERSION}/PrismDoc_${verNum}_aarch64.dmg`;
+    const fallbackMacIntel = `https://github.com/${REPO}/releases/download/${FALLBACK_VERSION}/PrismDoc_${verNum}_x64.dmg`;
+    const fallbackLinux = `https://github.com/${REPO}/releases/download/${FALLBACK_VERSION}/PrismDoc_${verNum}_amd64.AppImage`;
+    setDownloadLinks(
+      FALLBACK_VERSION,
+      fallbackWin,
+      fallbackMac,
+      fallbackMacIntel,
+      fallbackLinux,
+    );
 
     try {
       const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
@@ -232,17 +245,21 @@ $$
       const assets = Array.isArray(data.assets) ? data.assets : [];
       const winAsset = assets.find((a) => /_x64-setup\.exe$/i.test(a.name));
       const macAsset = assets.find((a) => /_aarch64\.dmg$/i.test(a.name));
+      const macIntelAsset = assets.find((a) => /_x64\.dmg$/i.test(a.name));
+      const linuxAsset = assets.find((a) => /\.AppImage$/i.test(a.name));
       setDownloadLinks(
         tag,
         winAsset?.browser_download_url || fallbackWin,
         macAsset?.browser_download_url || fallbackMac,
+        macIntelAsset?.browser_download_url || fallbackMacIntel,
+        linuxAsset?.browser_download_url || fallbackLinux,
       );
     } catch {
       // Keep fallback links silently
     }
   }
 
-  function setDownloadLinks(version, winUrl, macUrl) {
+  function setDownloadLinks(version, winUrl, macUrl, macIntelUrl, linuxUrl) {
     document.querySelectorAll('[data-release-version]').forEach((el) => {
       el.textContent = version;
     });
@@ -251,6 +268,12 @@ $$
     });
     document.querySelectorAll('[data-dl="mac"]').forEach((el) => {
       el.setAttribute('href', macUrl);
+    });
+    document.querySelectorAll('[data-dl="mac-intel"]').forEach((el) => {
+      el.setAttribute('href', macIntelUrl);
+    });
+    document.querySelectorAll('[data-dl="linux"]').forEach((el) => {
+      el.setAttribute('href', linuxUrl);
     });
   }
 

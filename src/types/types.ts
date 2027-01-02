@@ -195,6 +195,45 @@ export interface WebhookTestResponse {
   message: string;
 }
 
+export interface ConnectivityCheckItem {
+  name: string;
+  url: string;
+  status: 'ok' | 'error' | 'unconfigured';
+  latencyMs?: number;
+  detail: string;
+}
+
+export interface DiagnosticsReport {
+  appVersion: string;
+  pythonVersion: string;
+  pythonExecutable: string;
+  platform: string;
+  mineruMode: 'mock' | 'real';
+  mineruVersion: string;
+  device: string;
+  deviceName: string;
+  dataDir: string;
+  cacheDir: string;
+  outputDir: string;
+  modelDir: string;
+  cacheSizeMb: number;
+  outputsSizeMb: number;
+  modelsSizeMb: number;
+  dbSizeMb: number;
+  tasksTotal: number;
+  tasksCompleted: number;
+  tasksFailed: number;
+  indexedTasks: number;
+  indexedBlocks: number;
+  recentLogs: string[];
+}
+
+export interface CacheClearResponse {
+  freedMb: number;
+  removedFiles: number;
+  message: string;
+}
+
 export interface WatchStatusResponse {
   enabled: boolean;
   watchDir: string;

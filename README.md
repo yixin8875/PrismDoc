@@ -20,7 +20,7 @@
     <a href="https://github.com/yixin8875/PrismDoc/actions/workflows/release.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/yixin8875/PrismDoc/release.yml?style=flat-square&label=Build&color=10b981" alt="Release CI" />
     </a>
-    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-334155?style=flat-square" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platform" />
     <img src="https://img.shields.io/badge/Engine-MinerU%204.5%20%2B%20Cloud%20API-0ea5e9?style=flat-square" alt="Engine" />
   </p>
 
@@ -49,6 +49,8 @@
 | --- | --- | --- |
 | **Windows (x64)** | `PrismDoc_*_x64-setup.exe` | NSIS 一键安装，支持应用内静默检测与在线热更新 |
 | **macOS (Apple Silicon)** | `PrismDoc_*_aarch64.dmg` | 原生 ARM64 构建，支持应用内签名在线更新 |
+| **macOS (Intel x64)** | `PrismDoc_*_x64.dmg` | 原生 Intel 构建，支持应用内签名在线更新 |
+| **Linux (x64)** | `PrismDoc_*_amd64.AppImage` / `.deb` | 支持 Debian/Ubuntu 及通用 Linux 发行版，支持自动更新 |
 
 > **零配置首次启动引导（uv Bootstrapper）**：全新电脑安装打开后，若未检测到本地 Python 环境，PrismDoc 将自动弹出**运行环境向导**，内置一键下载独立 `uv`、创建隔离 Python 3.12 环境（`~/.prismdoc/.venv`）并安装 Sidecar 核心依赖（支持清华 PyPI 镜像加速，约 30 秒即可启用云端模式，也可一键勾选安装本地 `mineru` 引擎）。
 

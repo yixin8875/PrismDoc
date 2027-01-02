@@ -16,13 +16,27 @@ jobs:
       matrix:
         include:
           - platform: windows-latest
+            target: ''
             args: '--bundles nsis'
           - platform: macos-latest
+            target: 'aarch64-apple-darwin'
             args: '--bundles app,dmg --target aarch64-apple-darwin'
+          - platform: macos-latest
+            target: 'x86_64-apple-darwin'
+            args: '--bundles app,dmg --target x86_64-apple-darwin'
+          - platform: ubuntu-22.04
+            target: ''
+            args: '--bundles deb,appimage'
 
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -33,7 +47,7 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+          targets: ${{ matrix.target }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -49,15 +63,17 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
         with:
           tagName: v__VERSION__
           releaseName: 'PrismDoc v__VERSION__'
           releaseBody: |
-            ## PrismDoc Release
+            ## PrismDoc v1.0.0 — 正式版发布
 
-            - **本地混合语义检索（SQLite Vector + RRF Hybrid Search）**：兼容 OpenAI / 本地 Ollama Embedding（`bge-m3` / `nomic-embed-text` / `text-embedding-3-small`），零外部向量库依赖，支持跨语种自然语言语义检索，同步新增 MCP 工具 `prismdoc_semantic_search`
-            - **多文档对比伴读（Chat with Collection）**：支持勾选多篇论文/财报/合同横向对比问答，每条 `[D序号 · P页码]` 引用均可跨文档一键跳回原图 PDF 红框
-            - **通用 Webhook 自动化回调（对接 Dify / RAGFlow / FastGPT / n8n）**：文档解析完成后自动 POST 结构化 Markdown 与 RAG 语义切片数组，支持自定义鉴权 Header、HMAC-SHA256 签名与测试推送
+            - **全平台四端签名矩阵**：正式支持 **Windows x64 (NSIS)**、**macOS Apple Silicon (ARM64)**、**macOS Intel (x64)** 与 **Linux (AppImage / .deb)**，全部接入 Ed25519 自动在线热更新
+            - **冷启动提速与专业交互**：前端 Vite `manualChunks` 模块级按需拆包；新增 **`Ctrl+K` 全局命令面板**与**界面中 / 英双语一键切换**
+            - **内置「日志与诊断中心」**：支持查看 GPU/Python/存储占用统计、一键安全清理渲染缓存、外部 API/Webhook 连通性延迟检测、实时查看 Sidecar 日志与一键复制脱敏诊断报告
+            - **完整 AI 文档知识引擎**：本地 MinerU 4.5 GPU + 远程 ≤200 页并发分片、自定义盘符 `uv` 新手向导、局部框选重识、大纲目录树与缩略图、Block 级双语 BBox 联动、本地混合语义检索、多文档对比伴读、Word/HTML/RAG 导出、Obsidian/Notion/飞书/S3/Webhook 直连与本地 MCP Server
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

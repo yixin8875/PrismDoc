@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
   ArrowUpCircle,
   BookOpen,
   CheckCircle2,
@@ -17,14 +18,17 @@ import {
   Sparkles,
   Terminal,
   Trash2,
+  Wifi,
   Workflow,
   Wrench,
   X,
 } from 'lucide-react';
 import { isTauriRuntime, pickDirectory } from '@/services/tauri';
 import { APP_VERSION } from '@/services/updater';
-import { useAppStore } from '@/store/useAppStore';
+import { type SettingsTabKey, useAppStore } from '@/store/useAppStore';
 import type {
+  ConnectivityCheckItem,
+  DiagnosticsReport,
   InferenceBackend,
   McpConfigResponse,
   ModelsStatusResponse,
@@ -35,10 +39,8 @@ import type {
 } from '@/types/types';
 import { PrismDocLogo } from '../layout/PrismDocLogo';
 
-type SettingsTab = 'engine' | 'models' | 'ai' | 'kb' | 'automation' | 'about';
-
 const SETTINGS_NAV: {
-  id: SettingsTab;
+  id: SettingsTabKey;
   label: string;
   desc: string;
   icon: typeof SlidersHorizontal;
@@ -70,8 +72,14 @@ const SETTINGS_NAV: {
   {
     id: 'automation',
     label: '自动化与 MCP',
-    desc: '目录监听与 Agent 接入',
+    desc: '目录监听、Webhook 与 MCP',
     icon: Workflow,
+  },
+  {
+    id: 'diagnostics',
+    label: '诊断中心',
+    desc: '运行日志、连通性与缓存清理',
+    icon: Activity,
   },
   {
     id: 'about',
@@ -178,6 +186,7 @@ const DEFAULT_CONFIG: ParseConfig = {
 export function SettingsDrawer() {
   const isOpen = useAppStore((s) => s.isSettingsOpen);
   const setOpen = useAppStore((s) => s.setSettingsOpen);
+  const storeActiveTab = useAppStore((s) => s.settingsActiveTab);
   const setOnboardingOpen = useAppStore((s) => s.setOnboardingOpen);
   const config = useAppStore((s) => s.config);
   const saveConfig = useAppStore((s) => s.saveConfig);
@@ -191,7 +200,7 @@ export function SettingsDrawer() {
   const checkForUpdates = useAppStore((s) => s.checkForUpdates);
   const installAppUpdate = useAppStore((s) => s.installAppUpdate);
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>('engine');
+  const [activeTab, setActiveTab] = useState<SettingsTabKey>('engine');
   const [draft, setDraft] = useState<ParseConfig>(config ?? DEFAULT_CONFIG);
   const [saving, setSaving] = useState(false);
   const [modelsStatus, setModelsStatus] = useState<ModelsStatusResponse | null>(
@@ -204,6 +213,10 @@ export function SettingsDrawer() {
   const [semanticStats, setSemanticStats] = useState<SemanticIndexStats | null>(
     null,
   );
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
+  const [connectivity, setConnectivity] = useState<ConnectivityCheckItem[]>([]);
+  const [checkingConn, setCheckingConn] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
   const [reindexing, setReindexing] = useState(false);
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [modelSource, setModelSource] = useState<'modelscope' | 'huggingface'>(
@@ -218,16 +231,18 @@ export function SettingsDrawer() {
   const fetchSidecarMeta = useCallback(async () => {
     if (!apiClient) return;
     try {
-      const [status, watch, mcp, sem] = await Promise.all([
+      const [status, watch, mcp, sem, diag] = await Promise.all([
         apiClient.getModelsStatus(),
         apiClient.getWatchStatus(),
         apiClient.getMcpConfig(),
         apiClient.getSemanticIndexStats(),
+        apiClient.getDiagnostics(),
       ]);
       setModelsStatus(status);
       setWatchStatus(watch);
       setMcpConfig(mcp);
       setSemanticStats(sem);
+      setDiagnostics(diag);
     } catch {
       // Ignore if sidecar offline
     }
@@ -235,10 +250,11 @@ export function SettingsDrawer() {
 
   useEffect(() => {
     if (isOpen) {
+      setActiveTab(storeActiveTab);
       setDraft({ ...DEFAULT_CONFIG, ...(config ?? {}) });
       void fetchSidecarMeta();
     }
-  }, [config, isOpen, fetchSidecarMeta]);
+  }, [config, isOpen, storeActiveTab, fetchSidecarMeta]);
 
   useEffect(() => {
     if (!isOpen || !modelsStatus?.downloading) return;
@@ -1608,6 +1624,213 @@ export function SettingsDrawer() {
                       {JSON.stringify(mcpConfig.mcpJson, null, 2)}
                     </pre>
                   )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'diagnostics' && (
+              <div className="space-y-4">
+                {/* Hardware & storage footprint */}
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                      <Activity className="w-3.5 h-3.5 text-brand-500" />
+                      <span>系统状态与存储占用</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void fetchSidecarMeta()}
+                        className="text-[11px] text-gray-500 hover:text-brand-500 flex items-center gap-1 transition"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>刷新</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!diagnostics}
+                        onClick={() => {
+                          if (!diagnostics) return;
+                          void navigator.clipboard.writeText(
+                            JSON.stringify(diagnostics, null, 2),
+                          );
+                          showToast('已复制脱敏诊断报告 JSON');
+                        }}
+                        className="text-[11px] text-brand-500 hover:underline flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>复制报告</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {diagnostics ? (
+                    <>
+                      <div className="grid grid-cols-4 gap-2 text-center">
+                        {[
+                          { label: '渲染缓存', val: `${diagnostics.cacheSizeMb} MB` },
+                          { label: '导出输出', val: `${diagnostics.outputsSizeMb} MB` },
+                          { label: '本地模型', val: `${diagnostics.modelsSizeMb} MB` },
+                          { label: '数据库', val: `${diagnostics.dbSizeMb} MB` },
+                        ].map((s) => (
+                          <div
+                            key={s.label}
+                            className="p-2.5 rounded-lg bg-white dark:bg-black/25 border border-gray-200/80 dark:border-surface-border"
+                          >
+                            <div className="text-xs font-mono font-semibold text-gray-900 dark:text-white">
+                              {s.val}
+                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">
+                              {s.label}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-600 dark:text-gray-300 font-mono">
+                        <div className="truncate" title={diagnostics.platform}>
+                          OS: {diagnostics.platform}
+                        </div>
+                        <div className="truncate" title={diagnostics.deviceName}>
+                          GPU: {diagnostics.device.toUpperCase()} · {diagnostics.deviceName}
+                        </div>
+                        <div className="truncate" title={diagnostics.pythonExecutable}>
+                          Python: {diagnostics.pythonVersion}
+                        </div>
+                        <div className="truncate">
+                          文档: {diagnostics.tasksCompleted}/{diagnostics.tasksTotal} · 向量:{' '}
+                          {diagnostics.indexedBlocks}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[11px] text-gray-400">
+                          清理渲染缓存不会删除历史文档、数据库或已导出的文件
+                        </span>
+                        <button
+                          type="button"
+                          disabled={clearingCache || !apiClient}
+                          onClick={async () => {
+                            if (!apiClient) return;
+                            setClearingCache(true);
+                            try {
+                              const res = await apiClient.clearRenderCache();
+                              showToast(res.message);
+                              await fetchSidecarMeta();
+                            } catch (err) {
+                              showToast(
+                                `清理失败：${err instanceof Error ? err.message : String(err)}`,
+                              );
+                            } finally {
+                              setClearingCache(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500 text-rose-500 hover:text-white text-[11px] font-medium flex items-center gap-1 shrink-0 disabled:opacity-50 transition"
+                        >
+                          {clearingCache ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3 h-3" />
+                          )}
+                          <span>一键清理渲染缓存</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-gray-400">
+                      正在获取 Sidecar 诊断数据...
+                    </div>
+                  )}
+                </div>
+
+                {/* Connectivity checker */}
+                <div className="p-4 rounded-xl bg-gray-50 dark:bg-surface-elevated border border-gray-200/80 dark:border-surface-border space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                      <Wifi className="w-3.5 h-3.5 text-brand-500" />
+                      <span>外部服务连通性检测</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={checkingConn || !apiClient}
+                      onClick={async () => {
+                        if (!apiClient) return;
+                        setCheckingConn(true);
+                        try {
+                          const items = await apiClient.checkConnectivity();
+                          setConnectivity(items);
+                        } catch (err) {
+                          showToast(
+                            `检测失败：${err instanceof Error ? err.message : String(err)}`,
+                          );
+                        } finally {
+                          setCheckingConn(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-brand-500/15 hover:bg-brand-500 text-brand-600 dark:text-brand-400 hover:text-white text-[11px] font-medium flex items-center gap-1 disabled:opacity-50 transition"
+                    >
+                      {checkingConn ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Wifi className="w-3 h-3" />
+                      )}
+                      <span>{checkingConn ? '检测中...' : '一键检测'}</span>
+                    </button>
+                  </div>
+
+                  {connectivity.length > 0 && (
+                    <div className="space-y-1.5">
+                      {connectivity.map((item) => (
+                        <div
+                          key={item.name}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-black/25 border border-gray-200/70 dark:border-surface-border text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-medium text-gray-800 dark:text-gray-200">
+                              {item.name}
+                            </span>
+                            {item.url && (
+                              <span className="ml-2 font-mono text-[10px] text-gray-400 truncate">
+                                {item.url}
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`shrink-0 font-mono text-[10px] px-1.5 py-0.5 rounded ${
+                              item.status === 'ok'
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                : item.status === 'error'
+                                  ? 'bg-rose-500/15 text-rose-500'
+                                  : 'bg-gray-200/70 dark:bg-white/10 text-gray-500'
+                            }`}
+                          >
+                            {item.status === 'ok'
+                              ? `${item.latencyMs ?? 0}ms · ${item.detail}`
+                              : item.detail}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Sidecar logs */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-brand-500" />
+                    <span>Sidecar 运行日志（最近 120 条）</span>
+                  </div>
+                  <div className="h-44 overflow-y-auto rounded-xl bg-gray-950 text-gray-200 p-3 font-mono text-[11px] leading-relaxed border border-gray-800">
+                    {diagnostics && diagnostics.recentLogs.length > 0 ? (
+                      diagnostics.recentLogs.map((line, idx) => (
+                        <div key={`${idx}-${line.slice(0, 10)}`} className="break-all">
+                          {line}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-gray-500">暂无日志输出</div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

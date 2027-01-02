@@ -12,6 +12,40 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, '/');
+          if (!norm.includes('/node_modules/')) return undefined;
+          if (norm.includes('/node_modules/katex/')) return 'vendor-katex';
+          if (
+            norm.includes('/node_modules/react-markdown/') ||
+            norm.includes('/node_modules/remark-') ||
+            norm.includes('/node_modules/rehype-') ||
+            norm.includes('/node_modules/unified/') ||
+            norm.includes('/node_modules/micromark') ||
+            norm.includes('/node_modules/mdast-') ||
+            norm.includes('/node_modules/hast-')
+          ) {
+            return 'vendor-markdown';
+          }
+          if (norm.includes('/node_modules/lucide-react/')) return 'vendor-icons';
+          if (norm.includes('/node_modules/@tauri-apps/') || norm.includes('/node_modules/@tanstack/')) {
+            return 'vendor-platform';
+          }
+          if (
+            norm.includes('/node_modules/react/') ||
+            norm.includes('/node_modules/react-dom/') ||
+            norm.includes('/node_modules/zustand/')
+          ) {
+            return 'vendor-react';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 1428,
     strictPort: true,

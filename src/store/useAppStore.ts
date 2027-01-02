@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { UiLocale } from '@/i18n';
 import { SidecarApiClient } from '@/services/api';
 import {
   getSidecarInfo,
@@ -26,10 +27,23 @@ export type TaskFilter = 'all' | 'processing' | 'completed' | 'failed';
 export type PreviewTab = 'rendered' | 'markdown' | 'json' | 'ai';
 export type BBoxFilter = 'all' | BlockType;
 export type CanvasNavPanel = 'none' | 'toc' | 'thumbnails';
+export type SettingsTabKey =
+  | 'engine'
+  | 'models'
+  | 'ai'
+  | 'kb'
+  | 'automation'
+  | 'diagnostics'
+  | 'about';
 export type ThemeMode = 'dark' | 'light';
 
 const sseCleanups = new Map<string, () => void>();
 let toastTimer: number | undefined;
+
+function getInitialLocale(): UiLocale {
+  if (typeof window === 'undefined') return 'zh';
+  return window.localStorage.getItem('prismdoc-locale') === 'en' ? 'en' : 'zh';
+}
 
 function getInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
@@ -46,12 +60,15 @@ function applyThemeClass(theme: ThemeMode): void {
 interface AppState {
   // Theme & layout
   theme: ThemeMode;
+  locale: UiLocale;
   sidebarCollapsed: boolean;
   rightPaneWidthPercent: number;
   isSettingsOpen: boolean;
+  settingsActiveTab: SettingsTabKey;
   isOnboardingOpen: boolean;
   isCollectionChatOpen: boolean;
   collectionChatTaskIds: string[];
+  isCommandPaletteOpen: boolean;
   toastMessage: string | null;
 
   // Bilingual block translation
@@ -106,12 +123,15 @@ interface AppState {
     patch: Partial<ParseConfig>,
   ) => Promise<void>;
   toggleTheme: () => void;
+  toggleLocale: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setRightPaneWidthPercent: (pct: number) => void;
   setSettingsOpen: (open: boolean) => void;
+  openSettingsTab: (tab: SettingsTabKey) => void;
   setOnboardingOpen: (open: boolean) => void;
   openCollectionChat: (taskIds?: string[]) => void;
   setCollectionChatOpen: (open: boolean) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
   setBilingualMode: (enabled: boolean) => void;
   setBilingualTargetLang: (lang: 'zh' | 'en') => void;
   translateDocumentBlocks: (
@@ -256,12 +276,15 @@ export const useAppStore = create<AppState>((set, get) => {
 
   return {
     theme: initialTheme,
+    locale: getInitialLocale(),
     sidebarCollapsed: false,
     rightPaneWidthPercent: 42,
     isSettingsOpen: false,
+    settingsActiveTab: 'engine',
     isOnboardingOpen: false,
     isCollectionChatOpen: false,
     collectionChatTaskIds: [],
+    isCommandPaletteOpen: false,
     toastMessage: null,
 
     bilingualMode: false,
@@ -436,12 +459,22 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ theme: next });
     },
 
+    toggleLocale: () => {
+      const next: UiLocale = get().locale === 'zh' ? 'en' : 'zh';
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('prismdoc-locale', next);
+      }
+      set({ locale: next });
+    },
+
     setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
 
     setRightPaneWidthPercent: (pct) =>
       set({ rightPaneWidthPercent: Math.max(28, Math.min(55, pct)) }),
 
     setSettingsOpen: (open) => set({ isSettingsOpen: open }),
+    openSettingsTab: (tab) =>
+      set({ settingsActiveTab: tab, isSettingsOpen: true }),
     setOnboardingOpen: (open) => set({ isOnboardingOpen: open }),
     openCollectionChat: (taskIds) => {
       const completed = get()
@@ -455,6 +488,7 @@ export const useAppStore = create<AppState>((set, get) => {
       });
     },
     setCollectionChatOpen: (open) => set({ isCollectionChatOpen: open }),
+    setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
     setBilingualMode: (enabled) => set({ bilingualMode: enabled }),
     setBilingualTargetLang: (lang) => set({ bilingualTargetLang: lang }),
 
